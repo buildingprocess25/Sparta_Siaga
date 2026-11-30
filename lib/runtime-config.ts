@@ -388,11 +388,18 @@ export function isTestExecutionContext(): boolean {
   if (process.env.NODE_ENV === "test" || process.env.SPARTA_TEST_MODE === "true") {
     return true;
   }
-  const cmd = (process.argv || []).join(" ").toLowerCase();
+  const allArgs = [...(process.execArgv || []), ...(process.argv || [])];
+  if (allArgs.some((arg) => arg === "--test" || arg.startsWith("--test-"))) {
+    return true;
+  }
+  const cmd = allArgs.join(" ").toLowerCase();
   return (
     cmd.includes("test-") ||
     cmd.includes("scripts\\test") ||
     cmd.includes("scripts/test") ||
+    cmd.includes("tests\\") ||
+    cmd.includes("tests/") ||
+    /\.(test|spec)\.[cm]?[jt]sx?\b/.test(cmd) ||
     cmd.includes("playwright") ||
     cmd.includes("jest") ||
     cmd.includes("vitest")
