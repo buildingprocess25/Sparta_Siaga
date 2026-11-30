@@ -1,6 +1,10 @@
 import { SpartaIntegrationError } from "./sparta-identity";
+import { isDummyEnvironmentRequested } from "./app-base-path";
 
 export function branchMasterEnabled() {
+  if (isDummyEnvironmentRequested()) {
+    return false;
+  }
   return process.env.SPARTA_BRANCH_MASTER_ENABLED === "true";
 }
 

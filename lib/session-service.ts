@@ -5,7 +5,7 @@ import { dbGetUserById, UserModel } from "./user-db";
 import { detectDeviceType } from "./web-push-service";
 import { getJwtSecret } from "./runtime-config";
 import { currentSessionEnvironment, hasCurrentRefreshEnvironment, canUseSessionIdentity } from "./session-environment";
-import { isDevelopmentReadOnlyMode } from "./environment-policy";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
 import { Scope, SpartaRole } from "@/types/incident";
 
 export interface DeviceSessionRecord {
@@ -104,7 +104,7 @@ function pruneExpiredReadOnlySessions(sessions: Map<string, InMemorySessionEntry
  * Strictly decoupled from runtime authentication/session flows to ensure ZERO runtime DDL execution.
  */
 export async function ensureUserSessionsTable(): Promise<void> {
-  if (isDevelopmentReadOnlyMode()) return;
+  if (isDevelopmentReadOnlyMode() || isDummyEnvironment()) return;
   const pool = getDbPool();
   await pool.query(`
     ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;

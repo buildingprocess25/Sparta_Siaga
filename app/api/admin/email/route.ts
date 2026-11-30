@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getRuntimeConfig } from "@/lib/runtime-config";
 import { getProductionDbPool } from "@/lib/db";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 import { sendAdminTestEmail, verifyEmailTransporter } from "@/lib/email-service";
 
 export async function GET() {
@@ -12,6 +13,26 @@ export async function GET() {
         { error: "Forbidden: Hanya Administrator yang dapat melihat konfigurasi dan status pengiriman email." },
         { status: 403 }
       );
+    }
+
+    if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      return NextResponse.json({
+        success: true,
+        configuration: {
+          configured: false,
+          enabled: false,
+          disabledByDummyMode: true,
+          smtpHost: null,
+          smtpPort: 587,
+          smtpSecure: false,
+          smtpFrom: "SPARTA Siaga Dummy <dummy@dummy.siaga.internal>",
+          approvedTestRecipients: [],
+        },
+        recentDeliveries: {
+          notifications: [],
+          distributions: [],
+        },
+      });
     }
 
     const { email } = getRuntimeConfig();
@@ -72,6 +93,15 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      return NextResponse.json(
+        {
+          error: "Pengiriman email uji coba dinonaktifkan pada Ekosistem Dummy.",
+          code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+        },
+        { status: 403 }
+      );
+    }
     const sessionUser = await getSessionUser();
     if (!sessionUser || sessionUser.systemRole !== "ADMIN") {
       return NextResponse.json(

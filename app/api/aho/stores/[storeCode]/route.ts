@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getAhoStoreDetail } from "@/lib/maintenance-aho-db";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 
 type RouteContext = { params: Promise<{ storeCode: string }> };
 
 export async function GET(request: Request, { params }: RouteContext) {
   try {
+    if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+          error: "Detail AHO SPARTA Maintenance aktual dinonaktifkan pada Ekosistem Dummy.",
+        },
+        { status: 403 }
+      );
+    }
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
       return NextResponse.json(

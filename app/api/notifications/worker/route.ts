@@ -8,6 +8,7 @@ import { getDbPool } from '@/lib/db';
 import { processEarthquakeAlertsAndReports, getDisasterCycleHealth } from '@/lib/server-daemon';
 import { getOrLoadMasterStores } from '@/lib/store-master-loader';
 import { getSessionUser } from '@/lib/auth';
+import { isDummyEnvironment, isDummyEnvironmentRequested } from '@/lib/environment-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,16 @@ function validateInternalWorkerSecret(request: Request, secret: string): boolean
 }
 
 export async function POST(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'DUMMY_WORKER_DISABLED',
+        error: 'Worker otomatis dinonaktifkan pada Ekosistem Dummy.',
+      },
+      { status: 403 }
+    );
+  }
   const secret = process.env.SPARTA_INTERNAL_WORKER_SECRET;
   if (!secret) {
     return NextResponse.json({ success: false, error: 'Server misconfiguration' }, { status: 503 });
@@ -152,6 +163,16 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: 'DUMMY_WORKER_DISABLED',
+        error: 'Status/eksekusi worker dinonaktifkan pada Ekosistem Dummy.',
+      },
+      { status: 403 }
+    );
+  }
   try {
     // Access control: strictly require internal worker secret or ADMIN session
     const secret = process.env.SPARTA_INTERNAL_WORKER_SECRET;

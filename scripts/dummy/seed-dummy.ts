@@ -41,6 +41,7 @@ export interface SeedDummyOptions {
   allowIsolatedDev?: boolean;
   rotatePasswords?: boolean;
   bcryptRounds?: number;
+  existingCredentials?: readonly GeneratedDummyCredential[];
 }
 
 export interface SeedDummyResult {
@@ -95,6 +96,97 @@ export function validateCredentialsExportPath(
   return resolved;
 }
 
+export function loadExistingDummyCredentials(
+  filePath: string,
+  fixture: DummyMasterFixture
+): GeneratedDummyCredential[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(filePath, "utf8");
+  } catch (error) {
+    throw new Error(
+      `INVALID_EXISTING_CREDENTIALS: Gagal membaca file kredensial '${filePath}': ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      `INVALID_EXISTING_CREDENTIALS: File kredensial '${filePath}' bukan JSON yang valid.`
+    );
+  }
+
+  const accountsRaw = (parsed as { accounts?: unknown })?.accounts;
+  if (!Array.isArray(accountsRaw) || accountsRaw.length !== fixture.accounts.length) {
+    throw new Error(
+      `INVALID_EXISTING_CREDENTIALS: File kredensial '${filePath}' harus memuat tepat ${fixture.accounts.length} akun.`
+    );
+  }
+
+  const byId = new Map<string, GeneratedDummyCredential>();
+  const seenPasswords = new Set<string>();
+
+  for (const item of accountsRaw) {
+    const rec = item as Partial<GeneratedDummyCredential>;
+    if (
+      typeof rec.id !== "string" ||
+      typeof rec.username !== "string" ||
+      typeof rec.email !== "string" ||
+      typeof rec.businessRole !== "string" ||
+      typeof rec.scope !== "string" ||
+      (rec.branch !== null && typeof rec.branch !== "string") ||
+      typeof rec.password !== "string" ||
+      rec.password.length < 16
+    ) {
+      throw new Error(
+        `INVALID_EXISTING_CREDENTIALS: Struktur atau panjang password akun pada '${filePath}' tidak valid.`
+      );
+    }
+    if (byId.has(rec.id)) {
+      throw new Error(
+        `INVALID_EXISTING_CREDENTIALS: Duplikasi id akun '${rec.id}' pada '${filePath}'.`
+      );
+    }
+    if (seenPasswords.has(rec.password)) {
+      throw new Error(
+        `INVALID_EXISTING_CREDENTIALS: Duplikasi password pada '${filePath}'.`
+      );
+    }
+    seenPasswords.add(rec.password);
+    byId.set(rec.id, {
+      id: rec.id,
+      username: rec.username,
+      email: rec.email,
+      businessRole: rec.businessRole,
+      scope: rec.scope,
+      branch: rec.branch,
+      password: rec.password,
+    });
+  }
+
+  const ordered: GeneratedDummyCredential[] = [];
+  for (const expected of fixture.accounts) {
+    const found = byId.get(expected.id);
+    if (
+      !found ||
+      found.username !== expected.username ||
+      found.email !== expected.email ||
+      found.businessRole !== expected.businessRole ||
+      found.scope !== expected.scope ||
+      found.branch !== expected.branch
+    ) {
+      throw new Error(
+        `INVALID_EXISTING_CREDENTIALS: Akun '${expected.id}' pada '${filePath}' hilang atau tidak cocok dengan fixture master.`
+      );
+    }
+    ordered.push(found);
+  }
+
+  return ordered;
+}
+
 async function detectSchemaCapabilities(client: DummyQueryable): Promise<{
   hasBranchCodeOnStores: boolean;
   hasBranchCodeOnUsers: boolean;
@@ -127,22 +219,47 @@ export async function seedDummyMasterData(
 ): Promise<SeedDummyResult> {
   const conn = await assertDummyDatabaseConnection(client, {
     expectedDatabaseName: options.expectedDatabaseName,
+    roleKind: "migrator",
     allowIsolatedDev: options.allowIsolatedDev,
     requireNonSuperuser: true,
   });
 
   const rounds = options.bcryptRounds ?? 12;
   const rotatePasswords = Boolean(options.rotatePasswords);
-  const issuedPasswords = new Set<string>();
   const credentials: GeneratedDummyCredential[] = [];
   const hashedPasswords = new Map<string, string>();
+  const plainById = new Map<string, string>();
+
+  if (!rotatePasswords && options.existingCredentials) {
+    if (options.existingCredentials.length !== fixture.accounts.length) {
+      throw new Error(
+        `INVALID_EXISTING_CREDENTIALS: Jumlah kredensial existing (${options.existingCredentials.length}) tidak sama dengan ${fixture.accounts.length}.`
+      );
+    }
+    const existingById = new Map(options.existingCredentials.map((c) => [c.id, c]));
+    for (const account of fixture.accounts) {
+      const existing = existingById.get(account.id);
+      if (!existing || existing.password.length < 16) {
+        throw new Error(
+          `INVALID_EXISTING_CREDENTIALS: Kredensial untuk '${account.id}' hilang atau tidak valid.`
+        );
+      }
+      plainById.set(account.id, existing.password);
+    }
+  } else {
+    const issuedPasswords = new Set<string>();
+    for (const account of fixture.accounts) {
+      let plain = generateStrongDummyPassword(24);
+      while (issuedPasswords.has(plain)) {
+        plain = generateStrongDummyPassword(24);
+      }
+      issuedPasswords.add(plain);
+      plainById.set(account.id, plain);
+    }
+  }
 
   for (const account of fixture.accounts) {
-    let plain = generateStrongDummyPassword(24);
-    while (issuedPasswords.has(plain)) {
-      plain = generateStrongDummyPassword(24);
-    }
-    issuedPasswords.add(plain);
+    const plain = plainById.get(account.id)!;
     const hash = await bcrypt.hash(plain, rounds);
     hashedPasswords.set(account.id, hash);
     credentials.push({
@@ -154,6 +271,25 @@ export async function seedDummyMasterData(
       branch: account.branch,
       password: plain,
     });
+  }
+
+  if (!rotatePasswords) {
+    const { rows: existingUserRows } = await client.query(
+      "SELECT id, password_hash FROM users WHERE password_hash IS NOT NULL"
+    );
+    for (const row of existingUserRows) {
+      const userId = String(row.id || "");
+      const existingHash = String(row.password_hash || "");
+      const expectedPlain = plainById.get(userId);
+      if (expectedPlain && existingHash) {
+        const matches = await bcrypt.compare(expectedPlain, existingHash);
+        if (!matches) {
+          throw new Error(
+            `SEED_DB_HASH_MISMATCH: Hash password existing di database untuk akun '${userId}' tidak cocok dengan kredensial seeding saat ini. Hentikan seeding dan gunakan --rotate-passwords secara eksplisit jika rotasi memang diinginkan.`
+          );
+        }
+      }
+    }
   }
 
   const schema = await detectSchemaCapabilities(client);
@@ -412,10 +548,16 @@ Options:
   const resolvedOutPath = credentialsOut
     ? validateCredentialsExportPath(credentialsOut)
     : null;
+  const credentialsExistOnDisk = resolvedOutPath ? fs.existsSync(resolvedOutPath) : false;
+  const existingCredentials =
+    resolvedOutPath && credentialsExistOnDisk && !rotatePasswords
+      ? loadExistingDummyCredentials(resolvedOutPath, fixture)
+      : undefined;
 
   const { referenceProdDatabaseUrl } = loadDummyEnvFileOnly();
   const validated = validateDummyDatabaseUrl(process.env[DUMMY_MIGRATOR_ENV_VAR], {
     purpose: "seed",
+    roleKind: "migrator",
     allowIsolatedDev: flags.allowIsolatedDev,
     confirmTarget: flags.confirmTarget,
     referenceProdDatabaseUrl,
@@ -434,9 +576,10 @@ Options:
       expectedDatabaseName,
       allowIsolatedDev: flags.allowIsolatedDev,
       rotatePasswords,
+      existingCredentials,
     });
 
-    if (resolvedOutPath) {
+    if (resolvedOutPath && (!credentialsExistOnDisk || rotatePasswords)) {
       fs.mkdirSync(path.dirname(resolvedOutPath), { recursive: true });
       fs.writeFileSync(
         resolvedOutPath,
@@ -453,6 +596,8 @@ Options:
         { encoding: "utf8", mode: 0o600 }
       );
       console.log(`[DummySeed] Kredensial disimpan ke file terisolasi: ${resolvedOutPath}`);
+    } else if (resolvedOutPath && existingCredentials) {
+      console.log(`[DummySeed] Kredensial existing dipakai ulang tanpa ditimpa: ${resolvedOutPath}`);
     }
 
     console.log(

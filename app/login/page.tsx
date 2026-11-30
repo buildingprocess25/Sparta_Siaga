@@ -14,7 +14,9 @@ import {
   AlertTriangle,
   Eye,
   Database,
+  Lock,
 } from "lucide-react";
+import { isDummyClientMode, withAppBasePath } from "@/lib/app-base-path";
 
 interface DevRoleOption {
   id: string;
@@ -112,6 +114,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [initLoading, setInitLoading] = useState(true);
   const [isDevMode, setIsDevMode] = useState(false);
+  const [isDummyMode, setIsDummyMode] = useState<boolean>(() => isDummyClientMode());
+  const [dummyIdentifier, setDummyIdentifier] = useState("");
+  const [dummyPassword, setDummyPassword] = useState("");
   const [testEnvironment, setTestEnvironment] = useState(false);
   const [isReadOnlyMode, setIsReadOnlyMode] = useState(false);
   const [gateEnabled, setGateEnabled] = useState(false);
@@ -149,19 +154,29 @@ export default function LoginPage() {
         SessionCreationFailed: "Gagal membuat sesi login perangkat SIAGA. Silakan coba lagi.",
         SsoServiceUnavailable: "Layanan autentikasi SPARTA Portal sedang tidak dapat dihubungi.",
         ReadOnlyDevMode: "Login SSO dinonaktifkan pada mode Development Production Read-Only. Gunakan Quick Login di bawah.",
+        DummyModeSsoDisabled: "Portal SSO dinonaktifkan pada Ekosistem Dummy. Masuk menggunakan kredensial akun dummy.",
         ServerError: "Terjadi kesalahan internal saat memproses autentikasi SSO.",
       };
       setError(errorMap[err] || `Autentikasi SSO gagal (${err}). Silakan coba kembali.`);
     }
 
     // Determine environment policy
-    fetch("/api/auth/env-status")
+    fetch(withAppBasePath("/api/auth/env-status"))
       .then((res) => res.json())
       .then((data) => {
         if (data.ssoPortalUrl) {
           setSsoPortalUrl(data.ssoPortalUrl);
         }
 
+        if (data.isDummyMode === true) {
+          setIsDummyMode(true);
+          setIsDevMode(false);
+          setTestEnvironment(false);
+          setInitLoading(false);
+          return;
+        }
+
+        setIsDummyMode(false);
         setTestEnvironment(data.isTestEnvironment === true);
         setIsReadOnlyMode(data.isReadOnlyMode === true);
         setGateEnabled(data.gateEnabled === true);
@@ -227,7 +242,141 @@ export default function LoginPage() {
     } catch { setError("Gate tidak dapat dihubungi."); }
     finally { setPasscode(""); setLoading(false); }
   };
+
+  const handleDummyLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(withAppBasePath("/api/auth/login"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          identifier: dummyIdentifier.trim(),
+          password: dummyPassword,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        window.location.href = data.redirect || withAppBasePath("/");
+        return;
+      }
+
+      if (res.status === 429) {
+        const waitSec = data.retryAfterSeconds ? ` Coba lagi dalam ${data.retryAfterSeconds} detik.` : "";
+        setError((data.error || "Terlalu banyak percobaan login gagal.") + waitSec);
+      } else {
+        setError(data.error || "Username/Email atau password dummy tidak valid.");
+      }
+    } catch {
+      setError("Terjadi kesalahan jaringan saat melakukan login dummy.");
+    } finally {
+      setDummyPassword("");
+      setLoading(false);
+    }
+  };
+
   const selectedRole = DEV_ROLES.find((r) => r.id === selectedRoleId) || DEV_ROLES[0];
+
+  if (isDummyMode && !initLoading) {
+    return (
+      <div className="min-h-screen bg-[#f5f7f9] flex flex-col justify-center items-center p-4">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-200">
+          <div className="bg-[#123B6D] p-7 text-center flex flex-col items-center">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black tracking-wider uppercase bg-[#F6C800] text-slate-950 mb-4">
+              <Database className="w-3.5 h-3.5" />
+              EKOSISTEM DUMMY
+            </span>
+            <div className="w-14 h-14 relative bg-white/10 rounded-xl p-2 mb-3">
+              <Image src="/brand/building_logo.png" alt="SPARTA Logo" fill className="object-contain" priority />
+            </div>
+            <h1 className="text-xl font-black text-white tracking-wider">SPARTA SIAGA</h1>
+            <p className="text-blue-200 text-xs mt-1">
+              Lingkungan Pengujian Terisolasi (Database siaga_dummy)
+            </p>
+          </div>
+
+          <div className="p-6 sm:p-7">
+            <div className="mb-5 p-3.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-200 text-xs leading-relaxed">
+              <strong>Mode Dummy Aktif:</strong> Hanya akun dummy terdaftar (<code className="font-mono">dummy.&lt;role&gt;.&lt;cabang&gt;</code> atau <code className="font-mono">dummy.ho.admin</code>) yang dapat masuk. Notifikasi dan integrasi aktual dinonaktifkan.
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="mb-5 p-3.5 bg-red-50 text-red-800 rounded-xl border border-red-200 flex items-start gap-2.5 text-xs font-semibold"
+              >
+                <ShieldAlert className="w-4 h-4 mt-0.5 shrink-0 text-red-600" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleDummyLogin} className="space-y-4">
+              <div>
+                <label htmlFor="dummy-identifier" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Username / Email Dummy
+                </label>
+                <input
+                  id="dummy-identifier"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  maxLength={128}
+                  value={dummyIdentifier}
+                  onChange={(e) => setDummyIdentifier(e.target.value)}
+                  placeholder="Contoh: dummy.bmc.sidoarjo"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#123B6D]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="dummy-password" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="dummy-password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    maxLength={1024}
+                    value={dummyPassword}
+                    onChange={(e) => setDummyPassword(e.target.value)}
+                    placeholder="Masukkan password akun dummy"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#123B6D]"
+                  />
+                  <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 px-4 bg-[#123B6D] hover:bg-[#0e2e56] text-white font-bold rounded-xl shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex justify-center items-center gap-2 text-sm min-h-[44px]"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Memverifikasi Kredensial...</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-4 h-4" />
+                    <span>Masuk Ekosistem Dummy</span>
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Initial redirecting state for Production when visiting /login without error
   if (initLoading && !error && !isDevMode) {

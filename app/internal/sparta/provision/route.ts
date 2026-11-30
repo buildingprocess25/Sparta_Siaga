@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { applyProvisioningEvent, parseProvisioningEvent, verifyProvisioningRequest } from "@/lib/sparta-provisioning";
 import { SpartaIntegrationError } from "@/lib/sparta-identity";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,17 @@ async function readProvisioningBody(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+          message: "Provisioning Portal SPARTA dinonaktifkan pada Ekosistem Dummy.",
+        },
+      },
+      { status: 403 }
+    );
+  }
   try {
     const raw = await readProvisioningBody(request);
     verifyProvisioningRequest(raw, request.headers, process.env.SPARTA_PROVISIONING_SECRET);

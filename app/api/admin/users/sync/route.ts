@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { getSessionUser } from "@/lib/auth";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 import {
   executeUserSynchronization,
   parseSpartaUserCsv,
@@ -21,6 +22,15 @@ function loadStagingDataset(): RawSpartaUserRecord[] {
 }
 
 export async function GET(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        error: "Sinkronisasi user eksternal dinonaktifkan pada Ekosistem Dummy.",
+        code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+      },
+      { status: 403 }
+    );
+  }
   try {
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
@@ -59,6 +69,15 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        error: "Sinkronisasi user eksternal dinonaktifkan pada Ekosistem Dummy.",
+        code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+      },
+      { status: 403 }
+    );
+  }
   try {
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {

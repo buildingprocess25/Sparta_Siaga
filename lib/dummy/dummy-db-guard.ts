@@ -5,8 +5,12 @@ import { areSameDatabaseCredentials } from "../environment-policy";
 
 export const DUMMY_MIGRATOR_ENV_VAR = "SPARTA_DUMMY_MIGRATOR_DATABASE_URL";
 export const DUMMY_APP_ENV_VAR = "SPARTA_DUMMY_DATABASE_URL";
+export const DUMMY_MIGRATOR_ROLE = "siaga_dummy_migrator";
+export const DUMMY_APP_ROLE = "siaga_dummy_app";
 export const ALLOWED_DUMMY_DATABASE_NAME = "siaga_dummy";
 export const ISOLATED_DEV_DATABASE_NAME = "sparta_siaga_isolated";
+
+export type DummyRoleKind = "migrator" | "app";
 
 export const FORBIDDEN_DATABASE_NAMES = new Set([
   "siaga",
@@ -27,7 +31,8 @@ export type DummyDbPurpose =
   | "seed"
   | "reset"
   | "validate"
-  | "isolation";
+  | "isolation"
+  | "runtime";
 
 export interface ValidatedDummyTarget {
   url: string;
@@ -114,10 +119,51 @@ function sameServerAndUser(urlA: string, urlB: string): boolean {
   }
 }
 
+export function resolveRequiredDummyRole(
+  databaseName: string,
+  options: {
+    roleKind?: DummyRoleKind;
+    expectedRole?: string;
+    purpose?: DummyDbPurpose;
+    envVarName?: string;
+  }
+): string | null {
+  if (databaseName !== ALLOWED_DUMMY_DATABASE_NAME) {
+    return null;
+  }
+  if (options.expectedRole) {
+    return options.expectedRole;
+  }
+  if (options.roleKind === "migrator") {
+    return DUMMY_MIGRATOR_ROLE;
+  }
+  if (options.roleKind === "app") {
+    return DUMMY_APP_ROLE;
+  }
+  if (options.envVarName === DUMMY_APP_ENV_VAR) {
+    return DUMMY_APP_ROLE;
+  }
+  if (options.envVarName === DUMMY_MIGRATOR_ENV_VAR) {
+    return DUMMY_MIGRATOR_ROLE;
+  }
+  if (options.purpose === "runtime") {
+    return DUMMY_APP_ROLE;
+  }
+  if (
+    options.purpose === "migrate" ||
+    options.purpose === "seed" ||
+    options.purpose === "reset"
+  ) {
+    return DUMMY_MIGRATOR_ROLE;
+  }
+  return null;
+}
+
 export function validateDummyDatabaseUrl(
   rawUrl: string | undefined,
   options: {
     purpose: DummyDbPurpose;
+    roleKind?: DummyRoleKind;
     allowIsolatedDev?: boolean;
     confirmTarget?: string | null;
     referenceProdDatabaseUrl?: string | null;
@@ -196,6 +242,26 @@ export function validateDummyDatabaseUrl(
     }
   }
 
+  const requiredRole = resolveRequiredDummyRole(databaseName, {
+    roleKind: options.roleKind,
+    purpose: options.purpose,
+    envVarName: options.envVarName,
+  });
+  if (requiredRole && username !== requiredRole) {
+    throw new Error(
+      `FATAL_DUMMY_DB_GUARD: Target '${ALLOWED_DUMMY_DATABASE_NAME}' mewajibkan role '${requiredRole}', bukan '${username}'.`
+    );
+  }
+  if (
+    databaseName === ALLOWED_DUMMY_DATABASE_NAME &&
+    username !== DUMMY_MIGRATOR_ROLE &&
+    username !== DUMMY_APP_ROLE
+  ) {
+    throw new Error(
+      `FATAL_DUMMY_DB_GUARD: Role '${username}' tidak diizinkan mengakses '${ALLOWED_DUMMY_DATABASE_NAME}'.`
+    );
+  }
+
   const isMutating =
     options.purpose === "migrate" ||
     options.purpose === "seed" ||
@@ -224,6 +290,8 @@ export async function assertDummyDatabaseConnection(
   client: DummyQueryable,
   options: {
     expectedDatabaseName: string;
+    roleKind?: DummyRoleKind;
+    expectedRole?: string;
     allowIsolatedDev?: boolean;
     requireNonSuperuser?: boolean;
   }
@@ -273,6 +341,25 @@ export async function assertDummyDatabaseConnection(
   if (options.requireNonSuperuser !== false && isSuperuser) {
     throw new Error(
       `FATAL_DUMMY_DB_GUARD: Role '${dbUser}' berstatus SUPERUSER. Eksekusi dummy mewajibkan role non-superuser.`
+    );
+  }
+
+  const requiredRole = resolveRequiredDummyRole(databaseName, {
+    roleKind: options.roleKind,
+    expectedRole: options.expectedRole,
+  });
+  if (requiredRole && dbUser !== requiredRole) {
+    throw new Error(
+      `FATAL_DUMMY_DB_GUARD: Role koneksi aktif pada '${databaseName}' adalah '${dbUser}', sedangkan operasi ini mewajibkan '${requiredRole}'.`
+    );
+  }
+  if (
+    databaseName === ALLOWED_DUMMY_DATABASE_NAME &&
+    dbUser !== DUMMY_MIGRATOR_ROLE &&
+    dbUser !== DUMMY_APP_ROLE
+  ) {
+    throw new Error(
+      `FATAL_DUMMY_DB_GUARD: Role koneksi aktif '${dbUser}' tidak diizinkan pada database '${databaseName}'.`
     );
   }
 

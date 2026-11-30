@@ -1,6 +1,7 @@
 import { Pool, PoolConfig } from "pg";
 import fs from "node:fs";
 import path from "node:path";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "./environment-policy";
 
 export interface MasterAhoRow {
   code: string;
@@ -167,6 +168,11 @@ function resolveMaintenanceDbUrl(): string {
  * - Independent from Siaga main and testing pools
  */
 export function getMaintenanceDbPool(): Pool {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error(
+      "FATAL_DUMMY_ISOLATION_VIOLATION: Koneksi ke database SPARTA Maintenance aktual dilarang pada Ekosistem Dummy."
+    );
+  }
   if (!globalForAhoDb.maintenancePool) {
     const rawUrl = resolveMaintenanceDbUrl();
     const config = parsePgConnectionString(rawUrl);

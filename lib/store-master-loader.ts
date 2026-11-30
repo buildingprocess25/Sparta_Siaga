@@ -5,6 +5,7 @@ import { Store } from "@/types/store";
 import { getDbPool } from "./db";
 import { portalStoresEnabled } from "./sparta-master-contract";
 import { branchMasterEnabled } from "./sparta-rollout";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "./environment-policy";
 
 export interface BranchCentroid {
   cabang: string;
@@ -90,7 +91,18 @@ export async function getOrLoadMasterStores(
     }
   } catch (dbErr) {
     console.warn("[Store Master Loader] Database master toko tidak tersedia:", dbErr);
-    if (portalStoresEnabled()) throw dbErr;
+    if (portalStoresEnabled() || isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      throw dbErr;
+    }
+  }
+
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    // Strictly isolated: never fall back to actual CSV 21,550 stores in Dummy Ecosystem.
+    if (!options?.pool) {
+      cachedStores = [];
+      lastCacheTime = now;
+    }
+    return [];
   }
 
   if (portalStoresEnabled()) {

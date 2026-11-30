@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { RoleType } from "@/types/incident";
 import { PwaInstallPrompt } from "@/components/pwa/pwa-install-prompt";
+import { isDummyClientMode, withAppBasePath } from "@/lib/app-base-path";
 
 export interface IncidentAppShellProps {
   activeRole: RoleType;
@@ -51,14 +52,34 @@ export function IncidentAppShell({
   children,
 }: IncidentAppShellProps) {
   const [internalTestingMode, setInternalTestingMode] = useState<boolean>(Boolean(testingModeProp));
+  const [isDummyMode, setIsDummyMode] = useState<boolean>(() => isDummyClientMode());
 
   React.useEffect(() => {
+    let active = true;
+    fetch(withAppBasePath("/api/auth/env-status"))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.isDummyMode === true) {
+          setIsDummyMode(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (isDummyMode) {
+      setInternalTestingMode(false);
+      return;
+    }
     if (typeof testingModeProp === "boolean") {
       setInternalTestingMode(testingModeProp);
       return;
     }
     const checkTestingMode = () => {
-      fetch("/api/admin/testing-mode")
+      fetch(withAppBasePath("/api/admin/testing-mode"))
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.state) {
@@ -70,9 +91,9 @@ export function IncidentAppShell({
     checkTestingMode();
     const interval = setInterval(checkTestingMode, 15000);
     return () => clearInterval(interval);
-  }, [testingModeProp]);
+  }, [testingModeProp, isDummyMode]);
 
-  const activeTestingMode = typeof testingModeProp === "boolean" ? testingModeProp : internalTestingMode;
+  const activeTestingMode = !isDummyMode && (typeof testingModeProp === "boolean" ? testingModeProp : internalTestingMode);
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -176,7 +197,7 @@ export function IncidentAppShell({
   }, [isRoleDropdownOpen]);
 
   React.useEffect(() => {
-    fetch("/api/auth/me")
+    fetch(withAppBasePath("/api/auth/me"))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data) {
@@ -273,7 +294,7 @@ export function IncidentAppShell({
 
   const handleLogout = async () => {
     try {
-      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      const res = await fetch(withAppBasePath('/api/auth/logout'), { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (data && data.redirectTo) {
         window.location.href = data.redirectTo;
@@ -282,7 +303,7 @@ export function IncidentAppShell({
     } catch (err) {
       console.error('Logout error:', err);
     }
-    window.location.href = '/login';
+    window.location.href = withAppBasePath('/login');
   };
 
   return (
@@ -323,7 +344,13 @@ export function IncidentAppShell({
               </div>
               <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
                 <Image src="/brand/alfamart_logo.png" alt="Alfamart" width={80} height={26} className="h-6 w-auto object-contain" />
-                <span className="text-[9px] font-semibold uppercase tracking-wider text-blue-100/60 bg-white/5 px-1.5 py-0.5 rounded">Internal</span>
+                {isDummyMode ? (
+                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-950 bg-[#F6C800] px-1.5 py-0.5 rounded">
+                    EKOSISTEM DUMMY
+                  </span>
+                ) : (
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-blue-100/60 bg-white/5 px-1.5 py-0.5 rounded">Internal</span>
+                )}
               </div>
             </div>
           ) : (
@@ -527,6 +554,27 @@ export function IncidentAppShell({
 
       {/* MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* Persistent DUMMY ECOSYSTEM Indicator Banner */}
+        {isDummyMode && (
+          <div
+            role="status"
+            aria-label="Penanda Ekosistem Dummy"
+            className="bg-[#F6C800] text-slate-950 px-3.5 py-1.5 text-xs font-bold flex items-center justify-between border-b border-amber-600 shrink-0 z-50"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-950 text-[#F6C800] text-[10px] font-black tracking-wider shrink-0">
+                EKOSISTEM DUMMY
+              </span>
+              <span className="truncate">
+                Database terisolasi (siaga_dummy) — Email, WhatsApp, Push, sinkronisasi, dan integrasi aktual dinonaktifkan.
+              </span>
+            </div>
+            <span className="hidden md:inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-900 shrink-0 ml-2">
+              MODE PENGUJIAN TERISOLASI
+            </span>
+          </div>
+        )}
+
         {/* Persistent TESTING MODE Indicator Banner */}
         {activeTestingMode && (
           <div className="bg-amber-500 text-slate-950 px-3.5 py-1.5 text-xs font-bold flex items-center justify-between border-b border-amber-600 shadow-md shrink-0 z-50">

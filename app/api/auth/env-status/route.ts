@@ -4,6 +4,7 @@ import {
   getDevelopmentDataMode,
   isDevelopmentEnvironment,
   isDevelopmentReadOnlyMode,
+  isDummyEnvironment,
   isReadOnlyLoopbackAllowed,
   isSimulationAllowed,
   isQuickLoginPermitted,
@@ -13,6 +14,7 @@ import {
   isGateRequired,
   isGateEnabled,
 } from "@/lib/environment-policy";
+import { getAppBasePath } from "@/lib/app-base-path";
 import { getDbPool } from "@/lib/db";
 
 const FALLBACK_BRANCHES = ["BANDUNG", "CIKOKOL"];
@@ -57,6 +59,9 @@ export async function GET(req: Request) {
     environment: env,
     dataMode,
     isReadOnlyMode,
+    isDummyMode: isDummyEnvironment(),
+    appBasePath: getAppBasePath(),
+    dummyLabel: isDummyEnvironment() ? "EKOSISTEM DUMMY" : null,
     isSimulationAllowed: isSimulationAllowed(),
     isTestEnvironment: isTestBrowserEnvironment(),
     gateRequired: isGateRequired(req),

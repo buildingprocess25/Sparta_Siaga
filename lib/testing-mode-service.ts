@@ -1,5 +1,5 @@
-import { getProductionDbPool, setTestingModeActiveSync, isTestingModeActiveSync } from './db';
-import { isDevelopmentReadOnlyMode } from './environment-policy';
+import { getProductionDbPool, setTestingModeActiveSync } from './db';
+import { isDevelopmentReadOnlyMode, isDummyEnvironment, isDummyEnvironmentRequested } from './environment-policy';
 
 export interface TestingModeState {
   enabled: boolean;
@@ -26,6 +26,10 @@ const CACHE_TTL_MS = 5000;
  * Synchronizes the in-memory sync flag in lib/db.ts.
  */
 export async function getTestingModeState(): Promise<TestingModeState> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    setTestingModeActiveSync(false);
+    return { enabled: false };
+  }
   if (isDevelopmentReadOnlyMode()) {
     setTestingModeActiveSync(false);
     return { enabled: false };
@@ -82,6 +86,9 @@ export async function setTestingModeState(
   actor: { id: string; name: string },
   reason?: string
 ): Promise<TestingModeState> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error("DUMMY_MODE_TESTING_TOGGLE_FORBIDDEN: testing_mode tidak digunakan pada Ekosistem Dummy.");
+  }
   if (isDevelopmentReadOnlyMode()) {
     throw new Error("READ_ONLY_DEV_MODE: Perubahan testing_mode diblokir pada mode Development Read-Only.");
   }
@@ -158,6 +165,9 @@ export async function setTestingModeState(
  * Fetch recent audit logs for system settings and testing mode
  */
 export async function getTestingModeAuditLogs(limit: number = 20): Promise<SystemAuditLogEntry[]> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested() || isDevelopmentReadOnlyMode()) {
+    return [];
+  }
   try {
     const pool = getProductionDbPool();
     const result = await pool.query(

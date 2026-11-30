@@ -29,7 +29,7 @@ import { checkUserPermission } from "./permission-service";
 import { formatServerTimestampWib } from "./watermark";
 import { samePortalBranch } from "./sparta-master-sync";
 import { effectiveBranchValue } from "./sparta-rollout";
-import { isDevelopmentReadOnlyMode } from "./environment-policy";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
 
 export type ApprovalFlowType = "BMS" | "BES" | "BUILDING";
 
@@ -122,7 +122,7 @@ export interface ApprovalRouteResolution {
 let tablesEnsured = false;
 
 export async function ensureCompletionApprovalTables(): Promise<void> {
-  if (tablesEnsured || isDevelopmentReadOnlyMode()) return;
+  if (tablesEnsured || isDevelopmentReadOnlyMode() || isDummyEnvironment()) return;
   const pool = getDbPool();
 
   await pool.query(`

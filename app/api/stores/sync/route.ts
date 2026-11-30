@@ -6,6 +6,7 @@ import { syncMasterStores } from "@/lib/store-sync";
 import { SpartaIntegrationError } from "@/lib/sparta-identity";
 import { portalStoresEnabled } from "@/lib/sparta-master-contract";
 import { previewPortalStores } from "@/lib/sparta-master-sync";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 
 function getSyncIntervalHours(): number {
   const parsed = Number.parseInt(process.env.STORE_SYNC_INTERVAL_HOURS || "24", 10);
@@ -16,6 +17,15 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     if (url.searchParams.get("preview") === "true") {
+      if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+        return NextResponse.json(
+          {
+            error: "Pratinjau sinkronisasi toko Portal dinonaktifkan pada Ekosistem Dummy.",
+            code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+          },
+          { status: 403 }
+        );
+      }
       const sessionUser = await getSessionUser(request);
       if (!sessionUser) {
         return NextResponse.json({ error: "Unauthorized: Sesi login diperlukan." }, { status: 401 });
@@ -76,6 +86,15 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      return NextResponse.json(
+        {
+          error: "Sinkronisasi master toko aktual dinonaktifkan pada Ekosistem Dummy.",
+          code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+        },
+        { status: 403 }
+      );
+    }
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
       return NextResponse.json(

@@ -3,6 +3,8 @@
  * Mengelola tautan kerja operasional BMS dan BES secara terpusat dan terverifikasi.
  */
 
+import { isDummyEnvironmentRequested } from "./app-base-path";
+
 export interface ExternalSystemConfig {
   name: string;
   targetRole: "BMS" | "BES";
@@ -13,6 +15,18 @@ export interface ExternalSystemConfig {
 }
 
 export function getExternalSystemConfig(tkpType: "toko" | "dc"): ExternalSystemConfig {
+  if (isDummyEnvironmentRequested()) {
+    return {
+      name: tkpType === "dc"
+        ? "Sistem Kerja Engineering BES (Warehouse / DC)"
+        : "Sistem Kerja Sparta Maintenance BMS (Gerai Toko)",
+      targetRole: tkpType === "dc" ? "BES" : "BMS",
+      tkpType,
+      isConfigured: false,
+      url: null,
+      statusLabel: "Tautan sistem eksternal dinonaktifkan pada Ekosistem Dummy.",
+    };
+  }
   if (tkpType === "dc") {
     const rawUrl =
       process.env.NEXT_PUBLIC_BES_SYSTEM_URL?.trim() ||

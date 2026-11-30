@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Download, Smartphone, X, Check } from "lucide-react";
+import { isDummyClientMode } from "@/lib/app-base-path";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -22,6 +23,7 @@ export function PwaInstallPrompt({
   const [installed, setInstalled] = useState(false);
 
   useEffect(() => {
+    if (isDummyClientMode()) return;
     // Detect standalone mode
     const isStandaloneMode =
       window.matchMedia("(display-mode: standalone)").matches ||
@@ -54,7 +56,7 @@ export function PwaInstallPrompt({
     };
   }, []);
 
-  if (isStandalone || installed) {
+  if (isDummyClientMode() || isStandalone || installed) {
     return null;
   }
 

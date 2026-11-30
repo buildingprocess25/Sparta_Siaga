@@ -6,6 +6,7 @@ import {
   DUMMY_APP_ENV_VAR,
   DUMMY_MIGRATOR_ENV_VAR,
   DummyQueryable,
+  DummyRoleKind,
   ISOLATED_DEV_DATABASE_NAME,
   assertDummyDatabaseConnection,
   buildDummyPoolConfig,
@@ -22,7 +23,7 @@ import {
   checkStoreCodeCollisionsWithLocalMaster,
   loadDummyMasterFixture,
 } from "../../lib/dummy/dummy-master-fixture";
-import { canUseSessionIdentity } from "../../lib/session-environment";
+import { isDummyAccountIdentity } from "../../lib/dummy/dummy-auth";
 import {
   canActOnReport,
   canCreateManagementInstruction,
@@ -102,8 +103,8 @@ export function validateDummyFixtureOffline(
     if (acc.systemRole === "ADMIN") {
       throw new Error(`Akun '${acc.username}' tidak boleh berstatus System Admin.`);
     }
-    if (!canUseSessionIdentity({ id: acc.id, source: acc.source, email: acc.email, nik: acc.nik })) {
-      throw new Error(`Akun '${acc.username}' terblokir oleh aturan session identity.`);
+    if (!isDummyAccountIdentity(acc)) {
+      throw new Error(`Akun '${acc.username}' terblokir oleh aturan session identity dummy.`);
     }
   }
 
@@ -186,11 +187,12 @@ export function validateDummyFixtureOffline(
 export async function validateDummyDatabaseOnline(
   client: DummyQueryable,
   fixture: DummyMasterFixture,
-  options: { expectedDatabaseName: string; allowIsolatedDev?: boolean }
+  options: { expectedDatabaseName: string; roleKind?: DummyRoleKind; allowIsolatedDev?: boolean }
 ): Promise<OnlineValidationReport> {
   const offline = validateDummyFixtureOffline(fixture);
   const conn = await assertDummyDatabaseConnection(client, {
     expectedDatabaseName: options.expectedDatabaseName,
+    roleKind: options.roleKind,
     allowIsolatedDev: options.allowIsolatedDev,
     requireNonSuperuser: true,
   });
@@ -330,9 +332,12 @@ Usage:
   const envVarName = process.env[DUMMY_APP_ENV_VAR]?.trim()
     ? DUMMY_APP_ENV_VAR
     : DUMMY_MIGRATOR_ENV_VAR;
+  const roleKind: DummyRoleKind =
+    envVarName === DUMMY_APP_ENV_VAR ? "app" : "migrator";
 
   const validated = validateDummyDatabaseUrl(rawUrl, {
     purpose: "validate",
+    roleKind,
     allowIsolatedDev: flags.allowIsolatedDev,
     confirmTarget: flags.confirmTarget,
     referenceProdDatabaseUrl,
@@ -349,6 +354,7 @@ Usage:
   try {
     const report = await validateDummyDatabaseOnline(client, fixture, {
       expectedDatabaseName,
+      roleKind,
       allowIsolatedDev: flags.allowIsolatedDev,
     });
     console.log(JSON.stringify({ mode: "online", ...report }, null, 2));

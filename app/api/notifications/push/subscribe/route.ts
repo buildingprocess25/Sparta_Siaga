@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isIP } from "node:net";
 import { getVapidPublicKey } from "@/lib/web-push-config";
 import { effectiveBranchValue } from "@/lib/sparta-rollout";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 import { 
   savePushSubscription, 
   deletePushSubscription,
@@ -11,11 +12,24 @@ import {
 
 export const dynamic = "force-dynamic";
 
+function dummyPushBlockedResponse() {
+  return NextResponse.json(
+    {
+      error: "Web Push dinonaktifkan pada Ekosistem Dummy.",
+      code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+    },
+    { status: 403 }
+  );
+}
+
 /**
  * GET /api/notifications/push/subscribe
  * Exposes the active VAPID Public Key for client-side PushManager.subscribe.
  */
 export async function GET() {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return dummyPushBlockedResponse();
+  }
   try {
     const publicKey = getVapidPublicKey();
     return NextResponse.json({
@@ -36,6 +50,9 @@ export async function GET() {
  * Registers or updates a user push subscription.
  */
 export async function POST(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return dummyPushBlockedResponse();
+  }
   try {
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
@@ -120,6 +137,9 @@ export async function POST(request: Request) {
  * Unsubscribes a user device push subscription.
  */
 export async function DELETE(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return dummyPushBlockedResponse();
+  }
   try {
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {

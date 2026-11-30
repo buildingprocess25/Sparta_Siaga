@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 import {
@@ -12,11 +13,14 @@ import {
   loadDummyMasterFixture,
 } from "../lib/dummy/dummy-master-fixture";
 import {
+  DUMMY_APP_ROLE,
+  DUMMY_MIGRATOR_ROLE,
   assertDummyDatabaseConnection,
   validateDummyDatabaseUrl,
 } from "../lib/dummy/dummy-db-guard";
 import { runDummyMigrations } from "../scripts/dummy/migrate-dummy";
 import {
+  loadExistingDummyCredentials,
   seedDummyMasterData,
   validateCredentialsExportPath,
 } from "../scripts/dummy/seed-dummy";
@@ -30,7 +34,10 @@ import {
   assertNoMasterTableOverlap,
   resetDummyTransactions,
 } from "../scripts/dummy/reset-dummy-transactions";
-import { auditDummyRoleIsolation } from "../scripts/dummy/check-dummy-isolation";
+import {
+  auditDummyRoleIsolation,
+  classifyPostgresIsolationProbeError,
+} from "../scripts/dummy/check-dummy-isolation";
 import {
   DEFAULT_BUNDLE_OUTPUT_PATH,
   buildDummyMigrationBundleSql,
@@ -40,8 +47,11 @@ import {
 import {
   DEFAULT_SEED_BUNDLE_PATH,
   buildDummySeedBundleSql,
+  extractUserHashesFromSeedSql,
   generateDummyCredentialsWithHashes,
+  generateOrReuseSeedBundle,
   validateSeedBundleSqlOffline,
+  verifyCredentialsMatchSeedSql,
 } from "../scripts/dummy/generate-seed-bundle";
 import {
   DEFERRED_MIGRATIONS,
@@ -52,6 +62,7 @@ import { isTestExecutionContext } from "../lib/runtime-config";
 import { CANONICAL_BRANCH_LIST } from "../lib/branch-utils";
 import { isValidHumanBusinessRole } from "../lib/role-catalog";
 import { canUseSessionIdentity } from "../lib/session-environment";
+import { isDummyAccountIdentity } from "../lib/dummy/dummy-auth";
 import { hasAdminCapability } from "../lib/permission-service";
 import {
   canActOnReport,
@@ -172,13 +183,22 @@ test("fixture master dummy memuat tepat 57 akun (8x7 cabang + 1 HO Admin non-Sys
   assert.equal(canViewReport(hoCtx, dummyReport), true);
   assert.equal(canActOnReport(hoCtx, dummyReport), false);
 
-  for (const acc of fixture.accounts) {
-    assert.equal(acc.systemRole, "USER");
-    assert.ok(isValidHumanBusinessRole(acc.businessRole));
-    assert.equal(
-      canUseSessionIdentity({ id: acc.id, source: acc.source, email: acc.email, nik: acc.nik }),
-      true
-    );
+  const prevSpartaEnv = process.env.SPARTA_ENVIRONMENT;
+  try {
+    for (const acc of fixture.accounts) {
+      assert.equal(acc.systemRole, "USER");
+      assert.ok(isValidHumanBusinessRole(acc.businessRole));
+      assert.equal(isDummyAccountIdentity(acc), true);
+
+      delete process.env.SPARTA_ENVIRONMENT;
+      assert.equal(canUseSessionIdentity(acc), false);
+
+      process.env.SPARTA_ENVIRONMENT = "dummy";
+      assert.equal(canUseSessionIdentity(acc), true);
+    }
+  } finally {
+    if (prevSpartaEnv === undefined) delete process.env.SPARTA_ENVIRONMENT;
+    else process.env.SPARTA_ENVIRONMENT = prevSpartaEnv;
   }
 
   const expectedPermCount = DUMMY_ACTIVE_BUSINESS_ROLES.reduce(
@@ -236,16 +256,70 @@ test("dummy-db-guard menolak DATABASE_URL kosong, database siaga, superuser post
     "postgresql://siaga_dummy_migrator:pass@103.127.99.241:5432/siaga_dummy?sslmode=require",
     {
       purpose: "migrate",
+      roleKind: "migrator",
       confirmTarget: "siaga_dummy",
       referenceProdDatabaseUrl: prodRef,
     }
   );
   assert.equal(valid.databaseName, "siaga_dummy");
-  assert.equal(valid.username, "siaga_dummy_migrator");
+  assert.equal(valid.username, DUMMY_MIGRATOR_ROLE);
 
-  // Server-side guard check
+  // Pengetatan role siaga_dummy: app tidak boleh dipakai untuk migrate, migrator tidak boleh untuk runtime app
+  assert.throws(
+    () =>
+      validateDummyDatabaseUrl(
+        "postgresql://siaga_dummy_app:pass@103.127.99.241:5432/siaga_dummy",
+        {
+          purpose: "migrate",
+          roleKind: "migrator",
+          confirmTarget: "siaga_dummy",
+          referenceProdDatabaseUrl: prodRef,
+        }
+      ),
+    /siaga_dummy_migrator/
+  );
+  assert.throws(
+    () =>
+      validateDummyDatabaseUrl(
+        "postgresql://siaga_dummy_migrator:pass@103.127.99.241:5432/siaga_dummy",
+        {
+          purpose: "validate",
+          roleKind: "app",
+          confirmTarget: "siaga_dummy",
+          referenceProdDatabaseUrl: prodRef,
+        }
+      ),
+    /siaga_dummy_app/
+  );
+  assert.throws(
+    () =>
+      validateDummyDatabaseUrl(
+        "postgresql://other_custom_role:pass@103.127.99.241:5432/siaga_dummy",
+        {
+          purpose: "validate",
+          confirmTarget: "siaga_dummy",
+          referenceProdDatabaseUrl: prodRef,
+        }
+      ),
+    /tidak diizinkan mengakses 'siaga_dummy'/
+  );
+
+  // Pengujian terisolasi Aiven dev tetap kompatibel bila allowIsolatedDev=true
+  const isolatedAiven = validateDummyDatabaseUrl(
+    "postgresql://avnadmin:pass@pg-dev.aivencloud.com:25060/sparta_siaga_isolated?sslmode=require",
+    {
+      purpose: "migrate",
+      roleKind: "migrator",
+      allowIsolatedDev: true,
+      confirmTarget: "sparta_siaga_isolated",
+      referenceProdDatabaseUrl: prodRef,
+    }
+  );
+  assert.equal(isolatedAiven.databaseName, "sparta_siaga_isolated");
+
+  // Server-side guard check: database aktual, superuser, dan mismatch current_user pasca-koneksi
   const prodConnClient = createSqlMockClient(() => [
-    { db_name: "siaga", db_user: "siaga_dummy_migrator", is_superuser: false },
+    { db_name: "siaga", db_user: DUMMY_MIGRATOR_ROLE, is_superuser: false },
   ]);
   await assert.rejects(
     () => assertDummyDatabaseConnection(prodConnClient, { expectedDatabaseName: "siaga_dummy" }),
@@ -258,6 +332,30 @@ test("dummy-db-guard menolak DATABASE_URL kosong, database siaga, superuser post
   await assert.rejects(
     () => assertDummyDatabaseConnection(superConnClient, { expectedDatabaseName: "siaga_dummy" }),
     /SUPERUSER/
+  );
+
+  const wrongRuntimeRoleClient = createSqlMockClient(() => [
+    { db_name: "siaga_dummy", db_user: DUMMY_MIGRATOR_ROLE, is_superuser: false },
+  ]);
+  await assert.rejects(
+    () =>
+      assertDummyDatabaseConnection(wrongRuntimeRoleClient, {
+        expectedDatabaseName: "siaga_dummy",
+        roleKind: "app",
+      }),
+    /siaga_dummy_app/
+  );
+
+  const wrongMigratorRoleClient = createSqlMockClient(() => [
+    { db_name: "siaga_dummy", db_user: DUMMY_APP_ROLE, is_superuser: false },
+  ]);
+  await assert.rejects(
+    () =>
+      assertDummyDatabaseConnection(wrongMigratorRoleClient, {
+        expectedDatabaseName: "siaga_dummy",
+        roleKind: "migrator",
+      }),
+    /siaga_dummy_migrator/
   );
 });
 
@@ -498,10 +596,16 @@ test("reset-dummy-transactions menghapus hanya tabel transaksional dengan DELETE
   assert.equal(badInvariantClient.calls.at(-1)?.sql, "ROLLBACK");
 });
 
-test("check-dummy-isolation lulus untuk role dummy terisolasi dan menolak role yang punya DDL/TRUNCATE/akses ke siaga", async () => {
+test("check-dummy-isolation lulus untuk role dummy terisolasi, memeriksa semua DB lain, dan menolak gangguan koneksi sebagai bukti isolasi", async () => {
   const safeClient = createSqlMockClient((sql) => {
-    if (sql.includes("FROM pg_roles r") && !sql.includes("can_connect_actual_db")) {
+    if (sql.includes("current_database() AS db_name")) {
       return [{ db_name: "siaga_dummy", db_user: "siaga_dummy_app", is_superuser: false }];
+    }
+    if (sql.includes("FROM pg_database d")) {
+      return [
+        { datname: "siaga", can_connect: false },
+        { datname: "postgres", can_connect: false },
+      ];
     }
     return [
       {
@@ -514,8 +618,7 @@ test("check-dummy-isolation lulus untuk role dummy terisolasi dan menolak role y
         has_schema_usage: true,
         has_schema_create: false,
         has_table_truncate: false,
-        actual_db_exists: true,
-        can_connect_actual_db: false,
+        has_migration_ledger_write: false,
       },
     ];
   });
@@ -523,21 +626,30 @@ test("check-dummy-isolation lulus untuk role dummy terisolasi dan menolak role y
   const okAudit = await auditDummyRoleIsolation(safeClient, {
     roleKind: "app",
     expectedDatabaseName: "siaga_dummy",
-    probeActualDbConnect: async () => ({
+    probeDatabaseConnect: async (dbName) => ({
+      outcome: "POLICY_REJECTED",
       rejected: true,
       errorCode: "42501",
-      message: "permission denied for database siaga",
+      message: `permission denied for database ${dbName}`,
     }),
   });
   assert.equal(okAudit.roleAttributesOk, true);
+  assert.equal(okAudit.otherDatabasesCheckedCount, 2);
   assert.equal(okAudit.actualDbConnectPrivilege, false);
   assert.equal(okAudit.actualDbProbeRejected, true);
   assert.equal(okAudit.isolationMechanism, "database_privilege_revoked");
 
-  // Lulus juga dengan mekanisme pg_hba.conf reject (tanpa REVOKE CONNECT FROM PUBLIC)
+  // Lulus juga dengan mekanisme pg_hba.conf reject untuk siaga & seluruh DB lain (tanpa REVOKE CONNECT FROM PUBLIC)
   const pgHbaClient = createSqlMockClient((sql) => {
-    if (sql.includes("FROM pg_roles r") && !sql.includes("can_connect_actual_db")) {
+    if (sql.includes("current_database() AS db_name")) {
       return [{ db_name: "siaga_dummy", db_user: "siaga_dummy_app", is_superuser: false }];
+    }
+    if (sql.includes("FROM pg_database d")) {
+      return [
+        { datname: "postgres", can_connect: true },
+        { datname: "siaga", can_connect: true },
+        { datname: "sparta_other", can_connect: true },
+      ];
     }
     return [
       {
@@ -550,30 +662,55 @@ test("check-dummy-isolation lulus untuk role dummy terisolasi dan menolak role y
         has_schema_usage: true,
         has_schema_create: false,
         has_table_truncate: false,
-        actual_db_exists: true,
-        can_connect_actual_db: true,
+        has_migration_ledger_write: false,
       },
     ];
   });
+  const probedDbs: string[] = [];
   const pgHbaAudit = await auditDummyRoleIsolation(pgHbaClient, {
     roleKind: "app",
     expectedDatabaseName: "siaga_dummy",
-    probeActualDbConnect: async () => ({
-      rejected: true,
-      errorCode: "28000",
-      message: "pg_hba.conf rejects connection for host ..., user siaga_dummy_app, database siaga",
-    }),
+    probeDatabaseConnect: async (dbName) => {
+      probedDbs.push(dbName);
+      return {
+        outcome: "POLICY_REJECTED",
+        rejected: true,
+        errorCode: "28000",
+        message: `pg_hba.conf rejects connection for host 127.0.0.1, user siaga_dummy_app, database ${dbName}`,
+      };
+    },
   });
+  assert.deepEqual(probedDbs, ["postgres", "siaga", "sparta_other"]);
   assert.equal(pgHbaAudit.isolationMechanism, "pg_hba_reject");
   assert.equal(pgHbaAudit.actualDbProbeRejected, true);
+  assert.equal(pgHbaAudit.otherDatabasesCheckedCount, 3);
 
-  // Gagal jika probe koneksi ke siaga berhasil meski pg_hba diharapkan menolak
+  // Gagal jika probe mengalami timeout / DNS / SSL / connection error (tidak boleh dianggap lulus)
   await assert.rejects(
     () =>
       auditDummyRoleIsolation(pgHbaClient, {
         roleKind: "app",
         expectedDatabaseName: "siaga_dummy",
-        probeActualDbConnect: async () => ({ rejected: false }),
+        probeDatabaseConnect: async () => ({
+          outcome: "CONNECTION_ERROR",
+          rejected: false,
+          errorCode: "ETIMEDOUT",
+          message: "Connection terminated due to connection timeout",
+        }),
+      }),
+    /FATAL_ISOLATION_PROBE_ERROR/
+  );
+
+  // Gagal jika probe koneksi ke salah satu DB lain berhasil
+  await assert.rejects(
+    () =>
+      auditDummyRoleIsolation(pgHbaClient, {
+        roleKind: "app",
+        expectedDatabaseName: "siaga_dummy",
+        probeDatabaseConnect: async (dbName) =>
+          dbName === "siaga"
+            ? { outcome: "CONNECTED_UNEXPECTEDLY", rejected: false }
+            : { outcome: "POLICY_REJECTED", rejected: true, errorCode: "28000" },
       }),
     /BERHASIL padahal wajib DITOLAK/
   );
@@ -585,8 +722,26 @@ test("check-dummy-isolation lulus untuk role dummy terisolasi dan menolak role y
         roleKind: "app",
         expectedDatabaseName: "siaga_dummy",
       }),
-    /pg_hba\.conf/
+    /probe koneksi tidak dijalankan/
   );
+
+  // Klasifikasi error probe: hanya 42501 / 28000 yang POLICY_REJECTED; timeout/DNS/SSL/28P01 => CONNECTION_ERROR
+  for (const err of [
+    { code: "ETIMEDOUT", message: "timeout" },
+    { code: "ENOTFOUND", message: "getaddrinfo ENOTFOUND" },
+    { code: "ECONNREFUSED", message: "connect ECONNREFUSED" },
+    { code: "ERR_TLS_CERT_ALTNAME_INVALID", message: "TLS mismatch" },
+    { code: "28P01", message: "password authentication failed" },
+  ]) {
+    const classified = classifyPostgresIsolationProbeError(err);
+    assert.equal(classified.outcome, "CONNECTION_ERROR");
+    assert.equal(classified.rejected, false);
+  }
+  for (const code of ["42501", "28000"]) {
+    const classified = classifyPostgresIsolationProbeError({ code, message: "denied" });
+    assert.equal(classified.outcome, "POLICY_REJECTED");
+    assert.equal(classified.rejected, true);
+  }
 });
 
 test("script SQL DBA database/dummy/* mematuhi prinsip hak minimum, tidak menjalankan REVOKE CONNECT FROM PUBLIC aktif, dan bebas kredensial asli", () => {
@@ -629,8 +784,11 @@ test("script SQL DBA database/dummy/* mematuhi prinsip hak minimum, tidak menjal
 
 test("check-dummy-isolation menolak role app jika masih punya hak tulis pada sparta_schema_migrations", async () => {
   const ledgerWritableClient = createSqlMockClient((sql) => {
-    if (sql.includes("FROM pg_roles r") && !sql.includes("can_connect_actual_db")) {
+    if (sql.includes("current_database() AS db_name")) {
       return [{ db_name: "siaga_dummy", db_user: "siaga_dummy_app", is_superuser: false }];
+    }
+    if (sql.includes("FROM pg_database d")) {
+      return [{ datname: "siaga", can_connect: false }];
     }
     return [
       {
@@ -644,8 +802,6 @@ test("check-dummy-isolation menolak role app jika masih punya hak tulis pada spa
         has_schema_create: false,
         has_table_truncate: false,
         has_migration_ledger_write: true,
-        actual_db_exists: true,
-        can_connect_actual_db: false,
       },
     ];
   });
@@ -730,6 +886,12 @@ test("generate-seed-bundle menghasilkan SQL seeding idempotent, tervalidasi offl
     assert.equal(await bcrypt.compare(cred.password, hash), true);
   }
 
+  assert.ok(sql.includes("DO $sparta_seed_hash_guard$"));
+  const extractedHashes = extractUserHashesFromSeedSql(sql);
+  assert.equal(extractedHashes.size, 57);
+  const verified = await verifyCredentialsMatchSeedSql(credentials, sql);
+  assert.equal(verified.verifiedCount, 57);
+
   // Pastikan file siaga_dummy_seed.sql pada disk valid offline
   assert.ok(fs.existsSync(DEFAULT_SEED_BUNDLE_PATH), "database/dummy/bundles/siaga_dummy_seed.sql wajib ada di disk");
   const diskSeedSql = fs.readFileSync(DEFAULT_SEED_BUNDLE_PATH, "utf8");
@@ -738,7 +900,7 @@ test("generate-seed-bundle menghasilkan SQL seeding idempotent, tervalidasi offl
   assert.equal(diskReport.accountsCount, 57);
   assert.equal(diskReport.rolePermissionsCount, 50);
 
-  // Pastikan validator menolak SQL yang dimodifikasi menjadi berbahaya
+  // Pastikan validator menolak SQL yang dimodifikasi menjadi berbahaya atau tanpa hash guard
   assert.throws(
     () =>
       validateSeedBundleSqlOffline(
@@ -757,6 +919,228 @@ test("generate-seed-bundle menghasilkan SQL seeding idempotent, tervalidasi offl
       ),
     /SET LOCAL ROLE/
   );
+  assert.throws(
+    () =>
+      validateSeedBundleSqlOffline(
+        diskSeedSql.replace("ABORT_DUMMY_SEED_HASH_MISMATCH", "SKIP_CHECK"),
+        fixture,
+        eligible
+      ),
+    /ABORT_DUMMY_SEED_HASH_MISMATCH/
+  );
+});
+
+test("generateOrReuseSeedBundle menggunakan ulang kredensial existing secara deterministik, menolak file corrupt/hilang, dan hanya merotasi saat eksplisit", async () => {
+  const fixture = loadDummyMasterFixture();
+  const allMigrations = await loadMigrationFiles();
+  const { eligible } = selectEligibleDummyMigrations(allMigrations);
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sparta-seed-reuse-"));
+
+  try {
+    const outPath = path.join(tempDir, "siaga_dummy_seed.sql");
+    const credentialsOutPath = path.join(tempDir, "dummy.credentials.local");
+
+    // 1. Generasi awal
+    const first = await generateOrReuseSeedBundle({
+      outPath,
+      credentialsOutPath,
+      fixture,
+      eligibleMigrations: eligible,
+      bcryptRounds: 4,
+    });
+    assert.equal(first.status, "WRITTEN");
+    assert.equal(first.credentialsWritten, true);
+    assert.equal(first.credentialsMatchedCount, 57);
+
+    const firstCredRaw = fs.readFileSync(credentialsOutPath, "utf8");
+    const firstSqlRaw = fs.readFileSync(outPath, "utf8");
+
+    // 2. Regenerasi normal tidak menghasilkan password baru maupun mengubah SHA-256 SQL
+    const second = await generateOrReuseSeedBundle({
+      outPath,
+      credentialsOutPath,
+      fixture,
+      eligibleMigrations: eligible,
+      bcryptRounds: 4,
+    });
+    assert.equal(second.status, "REUSED_EXISTING");
+    assert.equal(second.credentialsWritten, false);
+    assert.equal(second.credentialsMatchedCount, 57);
+    assert.equal(second.report.bundleSha256, first.report.bundleSha256);
+    assert.equal(fs.readFileSync(credentialsOutPath, "utf8"), firstCredRaw);
+    assert.equal(fs.readFileSync(outPath, "utf8"), firstSqlRaw);
+
+    // Password plaintext mismatch terhadap SQL bundle wajib ditolak
+    const loadedCreds = loadExistingDummyCredentials(credentialsOutPath, fixture);
+    assert.equal(loadedCreds.length, 57);
+    const tamperedCreds = loadedCreds.map((c, idx) =>
+      idx === 0 ? { ...c, password: `${c.password}-wrong` } : c
+    );
+    await assert.rejects(
+      () => verifyCredentialsMatchSeedSql(tamperedCreds, firstSqlRaw),
+      /CREDENTIALS_SQL_HASH_MISMATCH/
+    );
+
+    // 3. Rotasi eksplisit menghasilkan password & hash baru
+    const rotated = await generateOrReuseSeedBundle({
+      outPath,
+      credentialsOutPath,
+      fixture,
+      eligibleMigrations: eligible,
+      rotatePasswords: true,
+      bcryptRounds: 4,
+    });
+    assert.equal(rotated.status, "ROTATED");
+    assert.equal(rotated.credentialsWritten, true);
+    assert.notEqual(rotated.report.bundleSha256, first.report.bundleSha256);
+    assert.notEqual(fs.readFileSync(credentialsOutPath, "utf8"), firstCredRaw);
+
+    // 4. File kredensial corrupt tidak boleh ditimpa diam-diam
+    const corruptCredPath = path.join(tempDir, "corrupt.credentials.local");
+    fs.writeFileSync(corruptCredPath, "{ invalid json", "utf8");
+    await assert.rejects(
+      () =>
+        generateOrReuseSeedBundle({
+          outPath: path.join(tempDir, "other_seed.sql"),
+          credentialsOutPath: corruptCredPath,
+          fixture,
+          eligibleMigrations: eligible,
+          bcryptRounds: 4,
+        }),
+      /INVALID_EXISTING_CREDENTIALS/
+    );
+    assert.equal(fs.readFileSync(corruptCredPath, "utf8"), "{ invalid json");
+
+    // 5. SQL existing tanpa file kredensial tidak boleh ditimpa diam-diam
+    await assert.rejects(
+      () =>
+        generateOrReuseSeedBundle({
+          outPath,
+          credentialsOutPath: path.join(tempDir, "missing.credentials.local"),
+          fixture,
+          eligibleMigrations: eligible,
+          bcryptRounds: 4,
+        }),
+      /MISSING_CREDENTIALS_FOR_EXISTING_BUNDLE/
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("seed-dummy menghentikan eksekusi bila password_hash existing di database berbeda dengan bundle tanpa --rotate-passwords", async () => {
+  const fixture = loadDummyMasterFixture();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sparta-seed-db-mismatch-"));
+
+  try {
+    const credPath = path.join(tempDir, "existing.credentials.local");
+    const { credentials } = await generateDummyCredentialsWithHashes(fixture, { bcryptRounds: 4 });
+    fs.writeFileSync(
+      credPath,
+      `${JSON.stringify({ accounts: credentials }, null, 2)}\n`,
+      "utf8"
+    );
+    const loaded = loadExistingDummyCredentials(credPath, fixture);
+
+    const mismatchClient = createSqlMockClient((sql) => {
+      if (sql.includes("FROM pg_roles")) {
+        return [{ db_name: "siaga_dummy", db_user: DUMMY_MIGRATOR_ROLE, is_superuser: false }];
+      }
+      if (sql.includes("has_stores_branch_code")) {
+        return [{ has_stores_branch_code: false, has_users_branch_code: false, has_master_branches: false }];
+      }
+      if (sql.includes("SELECT id, password_hash FROM users")) {
+        return [
+          {
+            id: loaded[0].id,
+            password_hash: "$2a$12$000000000000000000000u9yJv7yJv7yJv7yJv7yJv7yJv7yJv7yG",
+          },
+        ];
+      }
+      return [];
+    });
+
+    await assert.rejects(
+      () =>
+        seedDummyMasterData(mismatchClient, fixture, {
+          expectedDatabaseName: "siaga_dummy",
+          bcryptRounds: 4,
+          existingCredentials: loaded,
+        }),
+      /SEED_DB_HASH_MISMATCH/
+    );
+    assert.ok(
+      mismatchClient.calls.every((c) => !/BEGIN|INSERT|UPDATE/i.test(c.sql)),
+      "Seeding wajib berhenti sebelum membuka transaksi atau menulis data saat hash DB tidak cocok"
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("check-dummy-isolation juga memverifikasi isolasi role migrator ke semua database lain", async () => {
+  const migratorClient = createSqlMockClient((sql) => {
+    if (sql.includes("current_database() AS db_name")) {
+      return [{ db_name: "siaga_dummy", db_user: DUMMY_MIGRATOR_ROLE, is_superuser: false }];
+    }
+    if (sql.includes("FROM pg_database d")) {
+      return [
+        { datname: "postgres", can_connect: true },
+        { datname: "siaga", can_connect: true },
+      ];
+    }
+    return [
+      {
+        rolsuper: false,
+        rolcreatedb: false,
+        rolcreaterole: false,
+        rolinherit: false,
+        rolreplication: false,
+        rolbypassrls: false,
+        has_schema_usage: true,
+        has_schema_create: true,
+        has_table_truncate: false,
+        has_migration_ledger_write: true,
+      },
+    ];
+  });
+
+  const migratorAudit = await auditDummyRoleIsolation(migratorClient, {
+    roleKind: "migrator",
+    expectedDatabaseName: "siaga_dummy",
+    probeDatabaseConnect: async (dbName) => ({
+      outcome: "POLICY_REJECTED",
+      rejected: true,
+      errorCode: "28000",
+      message: `pg_hba.conf rejects ${dbName}`,
+    }),
+  });
+  assert.equal(migratorAudit.roleKind, "migrator");
+  assert.equal(migratorAudit.otherDatabasesCheckedCount, 2);
+  assert.equal(migratorAudit.actualDbProbeRejected, true);
+  assert.equal(migratorAudit.isolationMechanism, "pg_hba_reject");
+});
+
+test("migration 001..017 dan bundle SQL konsisten LF tanpa CRLF serta tercakup .gitattributes", async () => {
+  const allMigrations = await loadMigrationFiles();
+  const { eligible } = selectEligibleDummyMigrations(allMigrations);
+  assert.equal(eligible.length, 17);
+
+  for (const mig of eligible) {
+    assert.equal(
+      mig.content.includes("\r\n"),
+      false,
+      `Migration ${mig.name} wajib memakai LF (tanpa CRLF)`
+    );
+  }
+
+  const bundleSql = fs.readFileSync(DEFAULT_BUNDLE_OUTPUT_PATH, "utf8");
+  assert.equal(bundleSql.includes("\r\n"), false);
+
+  const gitattributes = fs.readFileSync(path.join(process.cwd(), ".gitattributes"), "utf8");
+  assert.ok(gitattributes.includes("database/migrations/00*.sql text eol=lf"));
+  assert.ok(gitattributes.includes("database/migrations/01[0-7]_*.sql text eol=lf"));
+  assert.ok(gitattributes.includes("database/dummy/bundles/*.sql text eol=lf"));
 });
 
 test("isTestExecutionContext tetap mendeteksi runner tests/*.test.ts meskipun NODE_ENV diubah menjadi production", () => {

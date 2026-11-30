@@ -6,6 +6,7 @@ import {
   DUMMY_APP_ENV_VAR,
   DUMMY_MIGRATOR_ENV_VAR,
   DummyQueryable,
+  DummyRoleKind,
   ISOLATED_DEV_DATABASE_NAME,
   assertDummyDatabaseConnection,
   buildDummyPoolConfig,
@@ -15,9 +16,15 @@ import {
 } from "../../lib/dummy/dummy-db-guard";
 import { areSameDatabaseCredentials } from "../../lib/environment-policy";
 
-export type DummyRoleKind = "app" | "migrator";
+export type { DummyRoleKind };
 
-export interface ActualDbProbeResult {
+export type IsolationProbeOutcome =
+  | "POLICY_REJECTED"
+  | "CONNECTION_ERROR"
+  | "CONNECTED_UNEXPECTEDLY";
+
+export interface DatabaseProbeResult {
+  outcome: IsolationProbeOutcome;
   rejected: boolean;
   errorCode?: string;
   message?: string;
@@ -26,7 +33,15 @@ export interface ActualDbProbeResult {
 export type DummyIsolationMechanism =
   | "pg_hba_reject"
   | "database_privilege_revoked"
-  | "actual_db_absent";
+  | "no_other_databases";
+
+export interface OtherDatabaseAuditEntry {
+  databaseName: string;
+  catalogCanConnect: boolean;
+  probeOutcome: IsolationProbeOutcome | "SKIPPED_CATALOG_DENIED";
+  errorCode?: string;
+  isolationMechanism: Exclude<DummyIsolationMechanism, "no_other_databases">;
+}
 
 export interface IsolationAuditResult {
   roleKind: DummyRoleKind;
@@ -34,11 +49,80 @@ export interface IsolationAuditResult {
   dbUser: string;
   roleAttributesOk: boolean;
   appWriteOnlyOk: boolean;
+  otherDatabasesCheckedCount: number;
   actualDbPresent: boolean;
   actualDbConnectPrivilege: boolean | null;
   actualDbProbeRejected: boolean | null;
   isolationMechanism: DummyIsolationMechanism;
+  otherDatabaseAudits: OtherDatabaseAuditEntry[];
   checks: string[];
+}
+
+const AUTHORIZATION_REJECTION_SQLSTATES = new Set(["42501", "28000"]);
+
+const TRANSIENT_OR_TRANSPORT_ERROR_CODES = new Set([
+  "ETIMEDOUT",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EPIPE",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "28P01",
+  "08001",
+  "08006",
+  "57P03",
+]);
+
+/**
+ * Membedakan penolakan otorisasi PostgreSQL yang sah (SQLSTATE 42501 / 28000)
+ * dari gangguan jaringan, timeout, DNS, SSL, atau password salah.
+ * Gangguan koneksi TIDAK PERNAH dianggap sebagai bukti isolasi.
+ */
+export function classifyPostgresIsolationProbeError(
+  error: unknown
+): DatabaseProbeResult {
+  const errObj = (error && typeof error === "object" ? error : {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  const code = typeof errObj.code === "string" ? errObj.code.trim().toUpperCase() : undefined;
+  const message =
+    typeof errObj.message === "string"
+      ? errObj.message
+      : error instanceof Error
+        ? error.message
+        : String(error);
+
+  if (code && TRANSIENT_OR_TRANSPORT_ERROR_CODES.has(code)) {
+    return {
+      outcome: "CONNECTION_ERROR",
+      rejected: false,
+      errorCode: code,
+      message,
+    };
+  }
+
+  if (code && AUTHORIZATION_REJECTION_SQLSTATES.has(code)) {
+    return {
+      outcome: "POLICY_REJECTED",
+      rejected: true,
+      errorCode: code,
+      message,
+    };
+  }
+
+  return {
+    outcome: "CONNECTION_ERROR",
+    rejected: false,
+    errorCode: code,
+    message,
+  };
 }
 
 export async function auditDummyRoleIsolation(
@@ -48,7 +132,7 @@ export async function auditDummyRoleIsolation(
     expectedDatabaseName: string;
     allowIsolatedDev?: boolean;
     actualProdDbName?: string;
-    probeActualDbConnect?: () => Promise<ActualDbProbeResult>;
+    probeDatabaseConnect?: (databaseName: string) => Promise<DatabaseProbeResult>;
   }
 ): Promise<IsolationAuditResult> {
   const actualProdDbName = options.actualProdDbName || "siaga";
@@ -56,10 +140,13 @@ export async function auditDummyRoleIsolation(
 
   const conn = await assertDummyDatabaseConnection(client, {
     expectedDatabaseName: options.expectedDatabaseName,
+    roleKind: options.roleKind,
     allowIsolatedDev: options.allowIsolatedDev,
     requireNonSuperuser: true,
   });
-  checks.push(`Terkoneksi ke '${conn.databaseName}' sebagai role non-superuser '${conn.dbUser}'`);
+  checks.push(
+    `Terkoneksi ke '${conn.databaseName}' sebagai role non-superuser '${conn.dbUser}'`
+  );
 
   const { rows: roleRows } = await client.query(`
     SELECT
@@ -90,16 +177,10 @@ export async function auditDummyRoleIsolation(
           OR has_table_privilege(current_user, 'public.sparta_schema_migrations', 'TRUNCATE')
         )
         ELSE FALSE
-      END AS has_migration_ledger_write,
-      EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS actual_db_exists,
-      CASE
-        WHEN EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)
-          THEN has_database_privilege(current_user, $1, 'CONNECT')
-        ELSE FALSE
-      END AS can_connect_actual_db
+      END AS has_migration_ledger_write
     FROM pg_roles r
     WHERE r.rolname = current_user
-  `, [actualProdDbName]);
+  `);
 
   const row = roleRows[0];
   if (!row) {
@@ -119,59 +200,117 @@ export async function auditDummyRoleIsolation(
       `FATAL_ISOLATION_CHECK: Role '${conn.dbUser}' memiliki atribut hak istimewa (super/createdb/createrole/inherit/replication/bypassrls).`
     );
   }
-  checks.push("Atribut role minimum (NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT, NOREPLICATION, NOBYPASSRLS) valid");
+  checks.push(
+    "Atribut role minimum (NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT, NOREPLICATION, NOBYPASSRLS) valid"
+  );
 
   if (options.roleKind === "app") {
     if (!Boolean(row.has_schema_usage)) {
-      throw new Error(`FATAL_ISOLATION_CHECK: Role app '${conn.dbUser}' belum memiliki USAGE pada schema public.`);
+      throw new Error(
+        `FATAL_ISOLATION_CHECK: Role app '${conn.dbUser}' belum memiliki USAGE pada schema public.`
+      );
     }
     if (Boolean(row.has_schema_create)) {
-      throw new Error(`FATAL_ISOLATION_CHECK: Role app '${conn.dbUser}' masih memiliki hak DDL CREATE pada schema public.`);
+      throw new Error(
+        `FATAL_ISOLATION_CHECK: Role app '${conn.dbUser}' masih memiliki hak DDL CREATE pada schema public.`
+      );
     }
     if (Boolean(row.has_table_truncate)) {
-      throw new Error(`FATAL_ISOLATION_CHECK: Role app '${conn.dbUser}' masih memiliki hak TRUNCATE pada tabel public.`);
+      throw new Error(
+        `FATAL_ISOLATION_CHECK: Role app '${conn.dbUser}' masih memiliki hak TRUNCATE pada tabel public.`
+      );
     }
     if (Boolean(row.has_migration_ledger_write)) {
       throw new Error(
         `FATAL_ISOLATION_CHECK: Role app '${conn.dbUser}' tidak boleh memiliki hak tulis (INSERT/UPDATE/DELETE/TRUNCATE) pada public.sparta_schema_migrations.`
       );
     }
-    checks.push("Role app tidak memiliki hak DDL CREATE, TRUNCATE, maupun tulis ke sparta_schema_migrations");
+    checks.push(
+      "Role app tidak memiliki hak DDL CREATE, TRUNCATE, maupun tulis ke sparta_schema_migrations"
+    );
   }
 
-  const actualDbPresent = Boolean(row.actual_db_exists);
-  const actualDbConnectPrivilege = actualDbPresent
-    ? Boolean(row.can_connect_actual_db)
-    : null;
+  const { rows: otherDbRows } = await client.query(`
+    SELECT
+      d.datname,
+      has_database_privilege(current_user, d.datname, 'CONNECT') AS can_connect
+    FROM pg_database d
+    WHERE d.datistemplate = FALSE
+      AND d.datname <> current_database()
+    ORDER BY d.datname ASC
+  `);
 
-  let actualDbProbeRejected: boolean | null = null;
-  let isolationMechanism: DummyIsolationMechanism = "actual_db_absent";
+  const otherDatabaseAudits: OtherDatabaseAuditEntry[] = [];
 
-  if (actualDbPresent) {
-    if (options.probeActualDbConnect) {
-      const probe = await options.probeActualDbConnect();
-      actualDbProbeRejected = probe.rejected;
-      if (!probe.rejected) {
+  for (const dbRow of otherDbRows) {
+    const targetDb = String(dbRow.datname || "").trim();
+    if (!targetDb) continue;
+    const catalogCanConnect = Boolean(dbRow.can_connect);
+
+    if (options.probeDatabaseConnect) {
+      const probe = await options.probeDatabaseConnect(targetDb);
+      if (probe.outcome === "CONNECTED_UNEXPECTEDLY" || (!probe.rejected && probe.outcome !== "CONNECTION_ERROR")) {
         throw new Error(
-          `FATAL_ISOLATION_CHECK: Probe koneksi langsung ke '${actualProdDbName}' sebagai '${conn.dbUser}' BERHASIL padahal wajib DITOLAK!`
+          `FATAL_ISOLATION_CHECK: Probe koneksi ke database '${targetDb}' sebagai '${conn.dbUser}' BERHASIL padahal wajib DITOLAK!`
         );
       }
-      isolationMechanism = actualDbConnectPrivilege
-        ? "pg_hba_reject"
-        : "database_privilege_revoked";
-      checks.push(
-        `Probe koneksi langsung ke '${actualProdDbName}' ditolak (${probe.errorCode || "rejected"}; mekanisme: ${isolationMechanism})`
-      );
-    } else if (actualDbConnectPrivilege) {
+      if (probe.outcome === "CONNECTION_ERROR") {
+        throw new Error(
+          `FATAL_ISOLATION_PROBE_ERROR: Probe ke '${targetDb}' mengalami gangguan koneksi/jaringan/SSL/auth (${probe.errorCode || "UNKNOWN"}: ${probe.message || "error"}), BUKAN penolakan otorisasi yang valid.`
+        );
+      }
+      otherDatabaseAudits.push({
+        databaseName: targetDb,
+        catalogCanConnect,
+        probeOutcome: probe.outcome,
+        errorCode: probe.errorCode,
+        isolationMechanism: catalogCanConnect
+          ? "pg_hba_reject"
+          : "database_privilege_revoked",
+      });
+    } else if (catalogCanConnect) {
       throw new Error(
-        `FATAL_ISOLATION_CHECK: Hak CONNECT pada '${actualProdDbName}' masih aktif di katalog (via PUBLIC) dan probe koneksi tidak dijalankan. Terapkan aturan reject pada pg_hba.conf (lihat database/dummy/03_harden_actual_db_isolation.sql) lalu jalankan audit dengan probe koneksi.`
+        `FATAL_ISOLATION_CHECK: Hak CONNECT pada database '${targetDb}' masih aktif di katalog untuk '${conn.dbUser}' dan probe koneksi tidak dijalankan.`
       );
     } else {
-      isolationMechanism = "database_privilege_revoked";
-      checks.push(`Hak CONNECT pada '${actualProdDbName}' tercatat FALSE di katalog pg_database`);
+      otherDatabaseAudits.push({
+        databaseName: targetDb,
+        catalogCanConnect: false,
+        probeOutcome: "SKIPPED_CATALOG_DENIED",
+        isolationMechanism: "database_privilege_revoked",
+      });
     }
+  }
+
+  const actualAudit = otherDatabaseAudits.find(
+    (entry) => entry.databaseName === actualProdDbName
+  );
+  const actualDbPresent = Boolean(actualAudit);
+  const actualDbConnectPrivilege = actualAudit
+    ? actualAudit.catalogCanConnect
+    : null;
+  const actualDbProbeRejected = actualAudit
+    ? actualAudit.probeOutcome === "POLICY_REJECTED"
+      ? true
+      : actualAudit.probeOutcome === "SKIPPED_CATALOG_DENIED"
+        ? null
+        : false
+    : null;
+
+  let isolationMechanism: DummyIsolationMechanism = "no_other_databases";
+  if (otherDatabaseAudits.length > 0) {
+    isolationMechanism = otherDatabaseAudits.some(
+      (a) => a.isolationMechanism === "pg_hba_reject"
+    )
+      ? "pg_hba_reject"
+      : "database_privilege_revoked";
+    checks.push(
+      `Seluruh ${otherDatabaseAudits.length} database lain pada server (${otherDatabaseAudits
+        .map((a) => a.databaseName)
+        .join(", ")}) terverifikasi menolak akses '${conn.dbUser}' (${isolationMechanism})`
+    );
   } else {
-    checks.push(`Database aktual '${actualProdDbName}' tidak ada di server target ini`);
+    checks.push("Tidak ada database non-template lain pada server target");
   }
 
   return {
@@ -180,36 +319,33 @@ export async function auditDummyRoleIsolation(
     dbUser: conn.dbUser,
     roleAttributesOk: true,
     appWriteOnlyOk: true,
+    otherDatabasesCheckedCount: otherDatabaseAudits.length,
     actualDbPresent,
     actualDbConnectPrivilege,
     actualDbProbeRejected,
     isolationMechanism,
+    otherDatabaseAudits,
     checks,
   };
 }
 
 async function probePostgresConnectRejected(
   dummyUrl: string,
-  actualDbName: string
-): Promise<ActualDbProbeResult> {
+  targetDbName: string
+): Promise<DatabaseProbeResult> {
   const probeUrl = new URL(dummyUrl);
-  probeUrl.pathname = `/${actualDbName}`;
+  probeUrl.pathname = `/${encodeURIComponent(targetDbName)}`;
   const pool = new Pool(buildDummyPoolConfig(probeUrl.toString()));
   try {
     const client = await pool.connect();
     try {
       await client.query("SELECT 1");
-      return { rejected: false };
+      return { outcome: "CONNECTED_UNEXPECTEDLY", rejected: false };
     } finally {
       client.release();
     }
   } catch (error) {
-    const pgErr = error as { code?: string; message?: string };
-    return {
-      rejected: true,
-      errorCode: pgErr.code,
-      message: pgErr.message,
-    };
+    return classifyPostgresIsolationProbeError(error);
   } finally {
     await pool.end().catch(() => {});
   }
@@ -223,6 +359,7 @@ async function auditSingleUrl(
 ): Promise<IsolationAuditResult> {
   const validated = validateDummyDatabaseUrl(rawUrl, {
     purpose: "isolation",
+    roleKind,
     allowIsolatedDev: options.allowIsolatedDev,
     referenceProdDatabaseUrl: options.referenceProdDatabaseUrl,
     envVarName,
@@ -250,7 +387,8 @@ async function auditSingleUrl(
       expectedDatabaseName,
       allowIsolatedDev: options.allowIsolatedDev,
       actualProdDbName: "siaga",
-      probeActualDbConnect: () => probePostgresConnectRejected(validated.url, "siaga"),
+      probeDatabaseConnect: (dbName) =>
+        probePostgresConnectRejected(validated.url, dbName),
     });
   } finally {
     client.release();
@@ -260,8 +398,14 @@ async function auditSingleUrl(
 
 async function main() {
   const flags = parseDummyCommonFlags(process.argv.slice(2));
-  if (flags.restArgs.length > 0) {
-    throw new Error(`Opsi tidak dikenal: '${flags.restArgs[0]}'.`);
+  let allowSingleRole = false;
+
+  for (const arg of flags.restArgs) {
+    if (arg === "--single-role") {
+      allowSingleRole = true;
+    } else {
+      throw new Error(`Opsi tidak dikenal: '${arg}'.`);
+    }
   }
 
   if (flags.help) {
@@ -269,7 +413,7 @@ async function main() {
 SPARTA SIAGA — Dummy Database Isolation Checker
 
 Usage:
-  tsx scripts/dummy/check-dummy-isolation.ts [--allow-isolated-dev]
+  tsx scripts/dummy/check-dummy-isolation.ts [--allow-isolated-dev] [--single-role]
 `);
     return;
   }
@@ -281,6 +425,11 @@ Usage:
   if (!appUrl) {
     throw new Error(
       `FATAL_DUMMY_DB_GUARD: ${DUMMY_APP_ENV_VAR} wajib diisi untuk audit isolasi role runtime dummy.`
+    );
+  }
+  if (!migratorUrl && !allowSingleRole) {
+    throw new Error(
+      `FATAL_DUMMY_DB_GUARD: ${DUMMY_MIGRATOR_ENV_VAR} wajib diisi agar kedua role (siaga_dummy_app dan siaga_dummy_migrator) diaudit (atau gunakan --single-role).`
     );
   }
 

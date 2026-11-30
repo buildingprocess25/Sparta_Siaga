@@ -17,7 +17,12 @@ import { AffectedStoreSummary } from '@/types/notification';
 import { Store } from '@/types/store';
 import { Earthquake } from '@/types/disaster';
 import { getExternalApiConfig } from './runtime-config';
-import { isDevelopmentReadOnlyMode, isSimulationAllowed } from './environment-policy';
+import {
+  isDevelopmentReadOnlyMode,
+  isDummyEnvironment,
+  isDummyEnvironmentRequested,
+  isSimulationAllowed,
+} from './environment-policy';
 
 import {
   getLastStoreSyncHistory,
@@ -130,6 +135,10 @@ async function getBranchCentroids(): Promise<BranchCentroid[]> {
  * Autonomous evaluation cycle that runs on the server 24/7
  */
 export async function runAutonomousDisasterCycle(): Promise<void> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    console.log('[Autonomous Daemon] Blocked in Dummy Ecosystem mode.');
+    return;
+  }
   if (isDevelopmentReadOnlyMode()) {
     console.log('[Autonomous Daemon] Blocked in Development Read-Only mode.');
     return;
@@ -374,6 +383,13 @@ export async function runAutonomousStoreSyncCycle(
   record?: StoreSyncHistoryRecord;
   error?: string;
 }> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return {
+      success: false,
+      status: "DUMMY_WORKER_DISABLED",
+      error: "Autonomous store sync is disabled in Dummy Ecosystem mode",
+    };
+  }
   if (isDevelopmentReadOnlyMode()) {
     return {
       success: false,
@@ -498,6 +514,10 @@ export async function getStoreSyncStatus(): Promise<{
  */
 export function startServerDaemon(): void {
   if (typeof window !== "undefined") return; // Server only
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    console.warn("[Autonomous Daemon] Startup blocked in Dummy Ecosystem mode.");
+    return;
+  }
   if (isDevelopmentReadOnlyMode()) {
     console.warn("[Autonomous Daemon] Startup blocked in Development Read-Only mode.");
     return;
@@ -593,7 +613,7 @@ export async function processEarthquakeAlertsAndReports(
   allowBackfill: boolean = false,
   allowSimulation: boolean = false
 ): Promise<{ dispatchedAlerts: number; createdReports: number }> {
-  if (isDevelopmentReadOnlyMode()) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested() || isDevelopmentReadOnlyMode()) {
     return { dispatchedAlerts: 0, createdReports: 0 };
   }
   let dispatchedAlerts = 0;

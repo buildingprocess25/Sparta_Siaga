@@ -16,6 +16,7 @@ import {
   REFRESH_TOKEN_COOKIE,
   getAccessTokenCookieOptions,
   getRefreshTokenCookieOptions,
+  readCookieFromHeader,
 } from "@/lib/session-config";
 
 interface QuickLoginPayload {
@@ -229,9 +230,9 @@ export async function POST(req: Request) {
 
     // Revoke this browser's previous refresh token only; do not log out all evaluators.
     const cookieHeader = req.headers.get("cookie") || "";
-    const refreshMatch = cookieHeader.match(/siaga_refresh=([^;]+)/);
-    if (refreshMatch && refreshMatch[1]) {
-      await revokeSessionByRefreshToken(refreshMatch[1]).catch(() => undefined);
+    const previousRefreshToken = readCookieFromHeader(cookieHeader, REFRESH_TOKEN_COOKIE);
+    if (previousRefreshToken) {
+      await revokeSessionByRefreshToken(previousRefreshToken).catch(() => undefined);
     }
 
     let sessionResult;

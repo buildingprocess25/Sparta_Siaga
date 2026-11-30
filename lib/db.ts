@@ -4,10 +4,20 @@ import {
   areSameDatabaseCredentials,
   isDevelopmentIsolatedMode,
   isDevelopmentReadOnlyMode,
+  isDummyEnvironment,
+  isDummyEnvironmentRequested,
   isIsolatedDatabaseTarget,
   isProductionDatabaseTarget,
   validateProductionDatabaseAccess,
 } from "./environment-policy";
+import {
+  ALLOWED_DUMMY_DATABASE_NAME,
+  DUMMY_APP_ROLE,
+  DummyQueryable,
+  assertDummyDatabaseConnection,
+  buildDummyPoolConfig,
+  validateDummyDatabaseUrl,
+} from "./dummy/dummy-db-guard";
 
 export { isProductionDatabaseTarget };
 
@@ -19,12 +29,22 @@ export interface ReadOnlyRoleAudit {
   hasSchemaCreatePrivilege: boolean;
 }
 
+export interface DummyRuntimeDbAudit {
+  databaseName: string;
+  dbUser: string;
+  isSuperuser: boolean;
+  hasSchemaCreatePrivilege: boolean;
+  hasMigrationLedgerWritePrivilege: boolean;
+}
+
 const globalForDb = globalThis as unknown as {
   pool: Pool | undefined;
   productionPool: Pool | undefined;
   isolatedPool: Pool | undefined;
   readOnlyPool: Pool | undefined;
   readOnlyVerified: Promise<ReadOnlyRoleAudit> | undefined;
+  dummyPool: Pool | undefined;
+  dummyVerified: Promise<DummyRuntimeDbAudit> | undefined;
   testingModeActive: boolean | undefined;
 };
 
@@ -145,6 +165,11 @@ export async function verifyPostgresReadOnlyPermissions(queryable: {
 }
 
 export function getProductionDbPool(): Pool {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error(
+      "FATAL_DATABASE_SAFETY_VIOLATION: getProductionDbPool() is strictly forbidden in Dummy Ecosystem mode."
+    );
+  }
   if (isDevelopmentReadOnlyMode()) {
     throw new Error(
       "FATAL_DATABASE_SAFETY_VIOLATION: Write production pool is forbidden in Development Read-Only mode. " +
@@ -278,6 +303,11 @@ function wrapReadOnlyPool(rawPool: Pool): Pool {
 }
 
 export function getProductionReadOnlyDbPool(): Pool {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error(
+      "FATAL_DATABASE_SAFETY_VIOLATION: getProductionReadOnlyDbPool() is forbidden in Dummy Ecosystem mode."
+    );
+  }
   if (!isDevelopmentReadOnlyMode()) {
     throw new Error(
       "FATAL_DATABASE_SAFETY_VIOLATION: getProductionReadOnlyDbPool() is only available in Development Production-ReadOnly mode."
@@ -322,6 +352,11 @@ export function getProductionReadOnlyDbPool(): Pool {
 }
 
 export function getIsolatedDbPool(): Pool {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error(
+      "FATAL_DATABASE_SAFETY_VIOLATION: getIsolatedDbPool() is forbidden in Dummy Ecosystem mode. Use getDummyDbPool() instead."
+    );
+  }
   if (!globalForDb.isolatedPool) {
     const config = getRuntimeConfig();
     // STRICT ISOLATION: NEVER fall back to config.databaseUrl (production).
@@ -364,7 +399,140 @@ export function getIsolatedDbPool(): Pool {
   return globalForDb.isolatedPool;
 }
 
+export async function verifyDummyRuntimeConnection(
+  queryable: DummyQueryable,
+  expectedDatabaseName: string = ALLOWED_DUMMY_DATABASE_NAME
+): Promise<DummyRuntimeDbAudit> {
+  const conn = await assertDummyDatabaseConnection(queryable, {
+    expectedDatabaseName,
+    roleKind: "app",
+    allowIsolatedDev: false,
+    requireNonSuperuser: true,
+  });
+
+  const { rows } = await queryable.query(`
+    SELECT
+      has_schema_privilege(current_user, 'public', 'CREATE') AS has_schema_create,
+      CASE
+        WHEN to_regclass('public.sparta_schema_migrations') IS NOT NULL THEN (
+          has_table_privilege(current_user, 'public.sparta_schema_migrations', 'INSERT')
+          OR has_table_privilege(current_user, 'public.sparta_schema_migrations', 'UPDATE')
+          OR has_table_privilege(current_user, 'public.sparta_schema_migrations', 'DELETE')
+          OR has_table_privilege(current_user, 'public.sparta_schema_migrations', 'TRUNCATE')
+        )
+        ELSE FALSE
+      END AS has_migration_ledger_write
+  `);
+
+  const privRow = rows[0] || {};
+  const hasSchemaCreatePrivilege = Boolean(privRow.has_schema_create);
+  const hasMigrationLedgerWritePrivilege = Boolean(privRow.has_migration_ledger_write);
+
+  if (conn.databaseName === ALLOWED_DUMMY_DATABASE_NAME) {
+    if (conn.dbUser !== DUMMY_APP_ROLE) {
+      throw new Error(
+        `FATAL_DUMMY_DB_GUARD: Runtime aplikasi '${ALLOWED_DUMMY_DATABASE_NAME}' mewajibkan role '${DUMMY_APP_ROLE}', bukan '${conn.dbUser}'.`
+      );
+    }
+    if (hasSchemaCreatePrivilege) {
+      throw new Error(
+        `FATAL_DUMMY_DB_GUARD: Role runtime '${conn.dbUser}' dilarang memiliki hak CREATE pada schema public.`
+      );
+    }
+    if (hasMigrationLedgerWritePrivilege) {
+      throw new Error(
+        `FATAL_DUMMY_DB_GUARD: Role runtime '${conn.dbUser}' dilarang memiliki hak tulis pada sparta_schema_migrations.`
+      );
+    }
+  }
+
+  return {
+    databaseName: conn.databaseName,
+    dbUser: conn.dbUser,
+    isSuperuser: conn.isSuperuser,
+    hasSchemaCreatePrivilege,
+    hasMigrationLedgerWritePrivilege,
+  };
+}
+
+export function wrapDummyPool(rawPool: Pool, expectedDatabaseName: string): Pool {
+  const ensureVerified = async () => {
+    if (!globalForDb.dummyVerified) {
+      globalForDb.dummyVerified = verifyDummyRuntimeConnection(
+        rawPool as unknown as DummyQueryable,
+        expectedDatabaseName
+      ).catch((err) => {
+        globalForDb.dummyVerified = undefined;
+        throw err;
+      });
+    }
+    return globalForDb.dummyVerified;
+  };
+
+  return new Proxy(rawPool, {
+    get(target, prop, receiver) {
+      if (prop === "query") {
+        return async (queryTextOrConfig: string | QueryConfig, values?: unknown[]) => {
+          await ensureVerified();
+          return values !== undefined
+            ? (target.query as any)(queryTextOrConfig, values)
+            : (target.query as any)(queryTextOrConfig);
+        };
+      }
+      if (prop === "connect") {
+        return async () => {
+          await ensureVerified();
+          return target.connect();
+        };
+      }
+      const val = Reflect.get(target, prop, receiver);
+      return typeof val === "function" ? val.bind(target) : val;
+    },
+  });
+}
+
+export function getDummyDbPool(): Pool {
+  if (!isDummyEnvironment() && !isDummyEnvironmentRequested()) {
+    throw new Error(
+      "FATAL_DATABASE_SAFETY_VIOLATION: getDummyDbPool() hanya boleh dipanggil saat Ekosistem Dummy aktif."
+    );
+  }
+
+  if (!globalForDb.dummyPool) {
+    const rawDummyUrl = process.env.SPARTA_DUMMY_DATABASE_URL?.trim();
+    const validated = validateDummyDatabaseUrl(rawDummyUrl, {
+      purpose: "runtime",
+      roleKind: "app",
+      allowIsolatedDev: false,
+      referenceProdDatabaseUrl: process.env.DATABASE_URL?.trim() || undefined,
+      envVarName: "SPARTA_DUMMY_DATABASE_URL",
+    });
+
+    const config = getRuntimeConfig();
+    const basePoolConfig = buildDummyPoolConfig(validated.url, process.env);
+    const poolConfig: PoolConfig = {
+      ...basePoolConfig,
+      max: config.dbPoolMax,
+      connectionTimeoutMillis: config.dbConnectionTimeoutMs,
+      idleTimeoutMillis: config.dbIdleTimeoutMs,
+    };
+
+    const rawPool = new Pool(poolConfig);
+    rawPool.on("error", (err) => {
+      console.error("[Dummy Database Pool] Unexpected error on idle client:", err);
+    });
+
+    globalForDb.dummyPool = wrapDummyPool(rawPool, validated.databaseName);
+  }
+
+  return globalForDb.dummyPool;
+}
+
 export function getOperationalDbPool(): Pool {
+  // Explicit Dummy Ecosystem ALWAYS routes strictly to SPARTA_DUMMY_DATABASE_URL (never actual DB or Aiven).
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return getDummyDbPool();
+  }
   // Test runner processes ALWAYS route to isolated pool (or mock globalThis.isolatedPool).
   if (isTestExecutionContext()) {
     return getIsolatedDbPool();
@@ -386,14 +554,18 @@ export async function closeDbPool(): Promise<void> {
   const prod = globalForDb.productionPool;
   const iso = globalForDb.isolatedPool;
   const ro = globalForDb.readOnlyPool;
+  const dummy = globalForDb.dummyPool;
   const legacy = globalForDb.pool;
   globalForDb.productionPool = undefined;
   globalForDb.isolatedPool = undefined;
   globalForDb.readOnlyPool = undefined;
   globalForDb.readOnlyVerified = undefined;
+  globalForDb.dummyPool = undefined;
+  globalForDb.dummyVerified = undefined;
   globalForDb.pool = undefined;
   if (prod) await prod.end();
   if (iso) await iso.end();
   if (ro) await ro.end();
-  if (legacy && legacy !== prod && legacy !== iso && legacy !== ro) await legacy.end();
+  if (dummy) await dummy.end();
+  if (legacy && legacy !== prod && legacy !== iso && legacy !== ro && legacy !== dummy) await legacy.end();
 }

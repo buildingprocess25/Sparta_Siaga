@@ -1,7 +1,19 @@
 import { fileURLToPath } from 'node:url';
 
+function resolveNormalizedBasePath(raw) {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed === '/') return '';
+  const withSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withSlash.replace(/\/+$/, '');
+}
+
+const appBasePath = resolveNormalizedBasePath(
+  process.env.NEXT_PUBLIC_APP_BASE_PATH || process.env.SPARTA_APP_BASE_PATH || ''
+);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(appBasePath ? { basePath: appBasePath } : {}),
   allowedDevOrigins: [
     'xt46b973-3004.asse.devtunnels.ms',
   ],

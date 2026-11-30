@@ -1,7 +1,7 @@
 // SPARTA SIAGA Service Worker — Online-First Enterprise PWA
 // Cache Versioning: Static assets only. Sensitive API & Operational data are STRICTLY EXCLUDED.
 
-const CACHE_NAME = "sparta-siaga-static-v2";
+const CACHE_NAME = "sparta-siaga-static-v3";
 const STATIC_ASSETS = [
   "/offline.html",
   "/manifest.json",
@@ -43,6 +43,12 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
+
+  // 0. DUMMY ECOSYSTEM ISOLATION:
+  // Never intercept or cache any pages/APIs/assets under the /pengujian subpath.
+  if (url.pathname === "/pengujian" || url.pathname.startsWith("/pengujian/")) {
+    return;
+  }
 
   // 1. SECURITY & FRESHNESS FILTER:
   // Never cache API, auth, private documents, or Next.js internal build chunks (_next/)
@@ -161,6 +167,12 @@ self.addEventListener("push", (event) => {
       self.registration.showNotification(data.title, options),
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
         for (const client of clients) {
+          try {
+            const clientPath = new URL(client.url).pathname;
+            if (clientPath === "/pengujian" || clientPath.startsWith("/pengujian/")) {
+              continue;
+            }
+          } catch {}
           client.postMessage({
             type: "SPARTA_PUSH_RECEIVED",
             data: {
@@ -200,6 +212,12 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
+        try {
+          const clientPath = new URL(client.url).pathname;
+          if (clientPath === "/pengujian" || clientPath.startsWith("/pengujian/")) {
+            continue;
+          }
+        } catch {}
         if (client.url.includes(self.location.origin) && "focus" in client) {
           if ("navigate" in client) {
             client.navigate(targetUrl);

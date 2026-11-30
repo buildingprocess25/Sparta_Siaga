@@ -8,8 +8,8 @@ Dokumen ini menyimpan baseline rencana kerja bertahap untuk penyiapan ekosistem 
 
 | Tahap | Ruang Lingkup | Status | Keterangan |
 |---|---|---|---|
-| **Tahap 1** | Persiapan Database & Ekosistem Dummy (`siaga_dummy`) | **Migration 001–017 Selesai di Dokploy; SQL Seeding Bundle Siap Eksekusi Manual** | Database `siaga_dummy`, isolasi `pg_hba.conf`, role `siaga_dummy_migrator` & `siaga_dummy_app`, migration `001`–`017` (`17` migration, `38` tabel), dan `04_post_migration_grant_app_role.sql` telah selesai di PostgreSQL 18.6 Dokploy. Offline SQL seeding bundle (`database/dummy/bundles/siaga_dummy_seed.sql`) dan kredensial unik gitignored telah dibuat & lulus validasi offline; siap dieksekusi manual via Beekeeper Studio atau `psql`. |
-| **Tahap 2** | Autentikasi, Runtime Mode & Worker Terisolasi Dummy | **Pending** | Aktivasi mode koneksi `siaga_dummy` untuk login akun dummy, guard lazy-DDL untuk role non-DDL `siaga_dummy_app`, serta isolasi worker/notifikasi dummy (email & push uji tanpa mengganggu Production). |
+| **Tahap 1** | Persiapan Database & Ekosistem Dummy (`siaga_dummy`) | **Selesai & Terverifikasi (Database, Migration `001`–`017`, & Seeding Master Data)** | Database `siaga_dummy`, isolasi `pg_hba.conf`, role `siaga_dummy_migrator` & `siaga_dummy_app`, migration `001`–`017` (`17` migration, `38` tabel), `04_post_migration_grant_app_role.sql`, serta seeding & validasi master data dummy (`8` cabang, `30` toko `DMY001`–`DMY030`, `57` akun, `50` permissions) telah selesai dieksekusi & dikonfirmasi administrator di PostgreSQL 18.6 Dokploy. |
+| **Tahap 2** | Autentikasi, Runtime Mode & Isolasi Aplikasi Dummy | **Implementasi Runtime & Auth Selesai; Rilis Subpath `/pengujian` Menunggu Resolusi Blocker PWA & Client Fetch** | Mode runtime `dummy` (`SPARTA_DUMMY_DATABASE_URL` + role `siaga_dummy_app`), login akun dummy ber-bcrypt & rate limit, isolasi cookie/JWT/refresh token, penonaktifan seluruh efek samping eksternal di server, non-DDL runtime compatibility, dan penanda UI `EKOSISTEM DUMMY` telah selesai & teruji offline/mocked. Worker dummy masih nonaktif. Aktivasi Production pada subpath `/pengujian` ditunda karena blocker `~101` `fetch("/api/...")` root-relative dan kebutuhan origin/SW isolation (`public/sw.js` v3 atau subdomain terpisah). |
 | **Tahap 3** | Integrasi Google Drive & Sinkronisasi Master Toko Spreadsheet | **Pending** | Adaptasi referensi Google Drive (`sparta-engineering`) dengan OAuth existing dan `rootFolderId` terpisah antara SIAGA aktual dan dummy; integrasi Spreadsheet master toko (`1wvweYqTkS4PA1WKXARRn-vubv7qn6lqISHiSdKSZKcg`, GID `1609640061`) dan perubahan PDF bila diperlukan. |
 | **Tahap 4** | Integrasi Master Foto Existing Toko & Verifikasi End-to-End | **Pending** | Integrasi master foto toko existing setelah proses download & upload selesai, uji alur penuh pada `siaga_dummy`, serta kesiapan rilis terkendali. |
 
@@ -36,18 +36,23 @@ Dokumen ini menyimpan baseline rencana kerja bertahap untuk penyiapan ekosistem 
 - [x] **1.6 Eksekusi Manual Migration 001–017 + `04_post_migration_grant_app_role.sql` di Dokploy (PostgreSQL 18.6)**
   - `17` migration terpasang (`38` tabel), migration deferred Portal tetap nonaktif, dan `siaga_dummy_app` terkonfirmasi tanpa hak `CREATE` maupun hak ubah `sparta_schema_migrations`.
 - [x] **1.7 Generator & Bundle SQL Seeding Offline (`siaga_dummy_seed.sql`) + Kredensial Gitignored**
-  - Dihasilkan di `database/dummy/bundles/siaga_dummy_seed.sql` (8 cabang, 30 toko `DMY001`–`DMY030`, 57 akun dengan hash bcrypt unik, 50 `role_permissions`, `SET LOCAL ROLE siaga_dummy_migrator`, guard 17 migration, dan validasi pra-`COMMIT`); daftar kredensial disimpan di `scratch/siaga-dummy-accounts.credentials.local` (gitignored).
-- [ ] **1.8 Eksekusi Manual `siaga_dummy_seed.sql` & Verifikasi Hasil Seeding di Beekeeper / Dokploy**
-  - Menunggu operator/DBA menjalankan `database/dummy/bundles/siaga_dummy_seed.sql` dan query verifikasi pada `siaga_dummy`.
+  - Dihasilkan di `database/dummy/bundles/siaga_dummy_seed.sql` (gitignored; 8 cabang, 30 toko `DMY001`–`DMY030`, 57 akun dengan hash bcrypt unik, 50 `role_permissions`, `BEGIN; SET LOCAL ROLE siaga_dummy_migrator;`, guard 17 migration, guard ketidakcocokan hash DB existing, dan validasi pra-`COMMIT`); daftar kredensial disimpan di `scratch/siaga-dummy-accounts.credentials.local` (gitignored, dipakai ulang otomatis pada regenerasi normal).
+  - Guard DB diperketat untuk role `siaga_dummy_migrator`/`siaga_dummy_app` pasca-koneksi dan `check-dummy-isolation.ts` memeriksa seluruh database non-template serta membedakan penolakan PostgreSQL (`42501`/`28000`) dari error jaringan/timeout/SSL/DNS.
+- [x] **1.8 Eksekusi Manual `siaga_dummy_seed.sql` & Verifikasi Hasil Seeding di Beekeeper / Dokploy**
+  - Dikonfirmasi selesai oleh administrator (8 cabang, 30 toko `DMY001`–`DMY030`, 57 akun, 50 permissions terverifikasi).
 
 ---
 
-## Detail Rencana Tahap 2–4 (Belum Dikerjakan)
+## Detail Rencana Tahap 2–4
 
-- **Tahap 2:**
-  - [ ] Konfigurasi runtime target dummy yang terpisah total dari Production `siaga` dan Aiven `sparta_siaga_isolated`.
-  - [ ] Evaluasi & guard `to_regclass` pada helper `ensure*Table()` di `lib/*` agar kompatibel penuh dengan role runtime non-DDL `siaga_dummy_app`.
-  - [ ] Mekanisme login dan simulasi uji coba pada ekosistem dummy dengan proteksi pengiriman email/push aktual.
+- **Tahap 2 (Runtime, Autentikasi, & Isolasi Dummy):**
+  - [x] Konfigurasi runtime target dummy (`SPARTA_ENVIRONMENT=dummy`, `SPARTA_DUMMY_DATABASE_URL`, role `siaga_dummy_app`) yang terpisah total dari Production `siaga` dan Aiven `sparta_siaga_isolated`, termasuk verifikasi `current_database()` & `current_user` pra-query dan penolakan fallback.
+  - [x] Login kredensial akun dummy ber-bcrypt, rate limiting brute force, blokir Quick Login & SSO Portal, pemisahan cookie (`siaga_dummy_session`/`siaga_dummy_refresh`), JWT secret & env tag terpisah, dan logout independen.
+  - [x] Guard non-DDL pada helper `ensure*Table()` di `lib/*` agar kompatibel penuh dengan role runtime non-DDL `siaga_dummy_app` pada skema 38 tabel tanpa migration Portal `018`/`020`/`021`.
+  - [x] Pencegahan seluruh efek samping eksternal di server (email, WhatsApp/distribusi, Web Push, sync toko, fallback CSV, Portal sync/provisioning, Maintenance AHO & integrasi eksternal, foto/storage aktual, worker/daemon).
+  - [x] Dukungan awal `basePath: "/pengujian"`, pembaruan `public/sw.js` `v3`, dan penanda UI `EKOSISTEM DUMMY`.
+  - [ ] **Blocker Aktivasi Production `/pengujian`:** Audit/migrasi ~101 pemanggilan client `fetch("/api/...")` & redirect root ke `withAppBasePath(...)` (atau gunakan subdomain/origin terpisah) + pastikan `public/sw.js` `v3` aktif di origin utama sebelum mengaktifkan akses mentor di Production.
+  - [ ] Pemisahan worker monitoring gempa dummy terkendali (hanya setelah runtime & isolasi routing final diputuskan).
 - **Tahap 3:**
   - [ ] Implementasi penyimpanan Google Drive berbasis OAuth existing dengan pemisahan folder root SIAGA aktual vs dummy.
   - [ ] Sinkronisasi Spreadsheet master toko (`1wvweYqTkS4PA1WKXARRn-vubv7qn6lqISHiSdKSZKcg`, GID `1609640061`).

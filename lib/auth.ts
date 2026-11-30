@@ -15,11 +15,12 @@ import {
   getReadOnlyUserTokenVersion,
   rotateDeviceSession
 } from "./session-service";
-import { 
-  ACCESS_TOKEN_COOKIE, 
-  REFRESH_TOKEN_COOKIE, 
-  getAccessTokenCookieOptions, 
-  getRefreshTokenCookieOptions 
+import {
+  getAccessTokenCookieName,
+  getRefreshTokenCookieName,
+  getAccessTokenCookieOptions,
+  getRefreshTokenCookieOptions,
+  readCookieFromHeader,
 } from "./session-config";
 
 /**
@@ -71,34 +72,27 @@ export async function getSessionUser(req?: Request): Promise<UserContext | null>
   let sessionToken: string | undefined;
   let refreshToken: string | undefined;
   let gateToken: string | undefined;
+  const accessCookieName = getAccessTokenCookieName();
+  const refreshCookieName = getRefreshTokenCookieName();
 
   if (req) {
     if (isDevelopmentReadOnlyMode() && !isReadOnlyLoopbackAllowed(req)) {
       return null;
     }
     const cookieHeader = req.headers.get("cookie") || "";
-    const sessionMatch = cookieHeader.match(/siaga_session=([^;]+)/);
-    if (sessionMatch) {
-      sessionToken = sessionMatch[1];
-    }
-    const refreshMatch = cookieHeader.match(/siaga_refresh=([^;]+)/);
-    if (refreshMatch) {
-      refreshToken = refreshMatch[1];
-    }
-    const gateMatch = cookieHeader.match(new RegExp(`(?:^|;\\s*)${GATE_TOKEN_COOKIE}=([^;]+)`));
-    if (gateMatch) {
-      gateToken = gateMatch[1];
-    }
+    sessionToken = readCookieFromHeader(cookieHeader, accessCookieName);
+    refreshToken = readCookieFromHeader(cookieHeader, refreshCookieName);
+    gateToken = readCookieFromHeader(cookieHeader, GATE_TOKEN_COOKIE);
   }
 
   if (!sessionToken || !refreshToken || (isDevelopmentReadOnlyMode() && !gateToken)) {
     try {
       const cookieStore = await cookies();
       if (!sessionToken) {
-        sessionToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+        sessionToken = cookieStore.get(accessCookieName)?.value;
       }
       if (!refreshToken) {
-        refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
+        refreshToken = cookieStore.get(refreshCookieName)?.value;
       }
       if (!gateToken) {
         gateToken = cookieStore.get(GATE_TOKEN_COOKIE)?.value;
@@ -167,8 +161,8 @@ export async function getSessionUser(req?: Request): Promise<UserContext | null>
       // Try updating the cookies in response headers if running within Next.js async storage
       try {
         const cookieStore = await cookies();
-        cookieStore.set(ACCESS_TOKEN_COOKIE, refreshResult.accessToken, getAccessTokenCookieOptions());
-        cookieStore.set(REFRESH_TOKEN_COOKIE, refreshResult.refreshToken, getRefreshTokenCookieOptions());
+        cookieStore.set(accessCookieName, refreshResult.accessToken, getAccessTokenCookieOptions());
+        cookieStore.set(refreshCookieName, refreshResult.refreshToken, getRefreshTokenCookieOptions());
       } catch {
         // Context might be read-only (e.g. middleware or static rendering); user is still verified
       }

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import { isDummyClientMode } from "@/lib/app-base-path";
 
 export function PwaRegister() {
   useEffect(() => {
-    if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || isDummyClientMode()) {
       return;
     }
 

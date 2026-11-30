@@ -7,8 +7,11 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getJwtSecret } from "./runtime-config";
+import { isDummyEnvironmentRequested, withAppBasePath } from "./app-base-path";
 
-export type SpartaEnvironment = "development" | "test" | "production";
+export { isDummyEnvironmentRequested };
+
+export type SpartaEnvironment = "development" | "test" | "production" | "dummy";
 export type DevelopmentDataMode = "isolated" | "production-readonly";
 
 export function isProductionDatabaseTarget(connectionString: string): boolean {
@@ -24,6 +27,7 @@ function normalizeEnvironment(value: string | undefined): SpartaEnvironment | nu
     case "production": case "prod": return "production";
     case "development": case "dev": return "development";
     case "test": case "testing": return "test";
+    case "dummy": return "dummy";
     default: return null;
   }
 }
@@ -98,11 +102,27 @@ export function getSpartaEnvironment(): SpartaEnvironment {
   const dbUrl = (process.env.DATABASE_URL || "").trim();
   const rawFlags = [process.env.APP_ENV, process.env.SPARTA_ENVIRONMENT].filter(v => Boolean(v?.trim()));
   const flags = rawFlags.map(normalizeEnvironment);
+
+  // Explicit Dummy Ecosystem mode without conflicting environment flags
+  if (
+    rawFlags.length === 0 &&
+    (process.env.SPARTA_DUMMY_MODE || "").trim().toLowerCase() === "true" &&
+    !(process.env.SPARTA_DEV_DATA_MODE || "").trim()
+  ) {
+    return "dummy";
+  }
+
   // Fail-closed on conflicting, unknown, legacy (e.g. 'uat'), missing, or production flags.
   if (!flags.length || flags.some(v => v === null || v === "production") ||
       new Set(flags).size !== 1) return "production";
 
   const target = flags[0]!;
+  if (target === "dummy") {
+    if ((process.env.SPARTA_DEV_DATA_MODE || "").trim()) {
+      return "production";
+    }
+    return "dummy";
+  }
   if (target === "test") {
     if (dbUrl && isProductionDatabaseTarget(dbUrl)) return "production";
     return "test";
@@ -137,6 +157,9 @@ export function isProductionEnvironment(): boolean {
 export function isDevelopmentEnvironment(): boolean {
   return getSpartaEnvironment() === "development";
 }
+export function isDummyEnvironment(): boolean {
+  return getSpartaEnvironment() === "dummy";
+}
 export function getDevelopmentDataMode(): DevelopmentDataMode | null {
   if (!isDevelopmentEnvironment()) return null;
   return normalizeDevDataMode(process.env.SPARTA_DEV_DATA_MODE) ?? "isolated";
@@ -148,6 +171,12 @@ export function isDevelopmentIsolatedMode(): boolean {
   return getDevelopmentDataMode() === "isolated";
 }
 export function validateProductionDatabaseAccess(): { allowed: true } | { allowed: false; reason: string } {
+  if (isDummyEnvironmentRequested()) {
+    return {
+      allowed: false,
+      reason: "Instance Ekosistem Dummy dilarang mengakses database Production aktual.",
+    };
+  }
   const nodeEnv = process.env.NODE_ENV?.trim().toLowerCase();
   if (nodeEnv && nodeEnv !== "production") {
     return {
@@ -186,6 +215,7 @@ export function validateProductionDatabaseAccess(): { allowed: true } | { allowe
   return { allowed: true };
 }
 export function getActiveSessionEnvironmentTag(): string {
+  if (isDummyEnvironment()) return "dummy";
   return isDevelopmentReadOnlyMode() ? "development-readonly" : getSpartaEnvironment();
 }
 export function isSimulationAllowed(): boolean {
@@ -265,6 +295,9 @@ export function hasVerifiedGate(req: Request): boolean {
   return tokens.length === 1 && verifyGateToken(tokens[0].slice(GATE_TOKEN_COOKIE.length + 1));
 }
 export function isQuickLoginPermitted(req?: Request): { allowed: boolean; reason?: string } {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return { allowed: false, reason: "Quick Login dinonaktifkan pada Ekosistem Dummy. Gunakan autentikasi akun dummy." };
+  }
   if (!req || !isTestBrowserEnvironment()) return { allowed: false, reason: "Quick Login hanya tersedia di Development terisolasi atau Development Read-Only." };
   if (isDevelopmentReadOnlyMode()) {
     if (!isReadOnlyLoopbackAllowed(req)) {
@@ -358,6 +391,9 @@ export function getSsoModuleLauncherUrl(): string {
  * In Production: redirect to Portal SSO module launcher page (#/modules).
  */
 export function getLogoutRedirectUrl(): string {
+  if (isDummyEnvironment()) {
+    return withAppBasePath("/login");
+  }
   if (isTestBrowserEnvironment()) {
     return "/login";
   }

@@ -1,5 +1,6 @@
 import { SpartaIntegrationError } from "./sparta-identity";
 import { branchMasterEnabled } from "./sparta-rollout";
+import { isDummyEnvironmentRequested } from "./app-base-path";
 
 export interface PortalBranch {
   code: string;
@@ -75,6 +76,9 @@ export function parsePortalStores(value: unknown, branches: PortalBranch[]): Por
 }
 
 export function portalStoresEnabled() {
+  if (isDummyEnvironmentRequested()) {
+    return false;
+  }
   const portal = process.env.STORE_MASTER_SOURCE?.trim().toLowerCase() === "portal";
   if (portal && !branchMasterEnabled()) {
     throw new SpartaIntegrationError("MASTER_CONVERSION_DISABLED", "Sumber toko portal memerlukan aktivasi tahap terakhir; sync sumber lama diblokir.", 503);

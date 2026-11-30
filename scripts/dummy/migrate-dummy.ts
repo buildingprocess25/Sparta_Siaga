@@ -49,6 +49,7 @@ export async function runDummyMigrations(
   const logger = options.logger ?? console;
   const conn = await assertDummyDatabaseConnection(client, {
     expectedDatabaseName: options.expectedDatabaseName,
+    roleKind: "migrator",
     allowIsolatedDev: options.allowIsolatedDev,
     requireNonSuperuser: true,
   });
@@ -180,6 +181,7 @@ Options:
   const { referenceProdDatabaseUrl } = loadDummyEnvFileOnly();
   const validated = validateDummyDatabaseUrl(process.env[DUMMY_MIGRATOR_ENV_VAR], {
     purpose: "migrate",
+    roleKind: "migrator",
     allowIsolatedDev: flags.allowIsolatedDev,
     confirmTarget: flags.confirmTarget,
     referenceProdDatabaseUrl,

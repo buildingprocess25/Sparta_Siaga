@@ -20,6 +20,7 @@ import {
 import {
   GeneratedDummyCredential,
   generateStrongDummyPassword,
+  loadExistingDummyCredentials,
   validateCredentialsExportPath,
 } from "./seed-dummy";
 import { validateDummyFixtureOffline } from "./validate-dummy";
@@ -308,6 +309,76 @@ function buildPostSeedValidationBlock(fixture: DummyMasterFixture): string {
   ].join("\n");
 }
 
+export function extractUserHashesFromSeedSql(seedSql: string): Map<string, string> {
+  const usersInsertMatch = seedSql.match(
+    /INSERT INTO public\.users[\s\S]*?VALUES\s*([\s\S]*?)ON CONFLICT \(id\) DO UPDATE SET/
+  );
+  if (!usersInsertMatch) {
+    throw new Error("Blok INSERT INTO public.users tidak ditemukan pada SQL seed bundle.");
+  }
+  const rowsBlock = usersInsertMatch[1];
+  const rowRegex =
+    /\(\s*'([^']+)'\s*,[\s\S]*?,\s*'(\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53})'\s*\)/g;
+  const map = new Map<string, string>();
+  let match: RegExpExecArray | null;
+  while ((match = rowRegex.exec(rowsBlock)) !== null) {
+    map.set(match[1], match[2]);
+  }
+  return map;
+}
+
+export async function verifyCredentialsMatchSeedSql(
+  credentials: readonly GeneratedDummyCredential[],
+  seedSql: string
+): Promise<{ verifiedCount: number; hashesByUserId: Map<string, string> }> {
+  const hashesByUserId = extractUserHashesFromSeedSql(seedSql);
+  if (hashesByUserId.size !== credentials.length) {
+    throw new Error(
+      `CREDENTIALS_SQL_HASH_MISMATCH: Jumlah hash akun di SQL (${hashesByUserId.size}) tidak cocok dengan jumlah kredensial (${credentials.length}).`
+    );
+  }
+  for (const cred of credentials) {
+    const hash = hashesByUserId.get(cred.id);
+    if (!hash || !(await bcrypt.compare(cred.password, hash))) {
+      throw new Error(
+        `CREDENTIALS_SQL_HASH_MISMATCH: Password lokal untuk akun '${cred.id}' tidak cocok dengan hash bcrypt di SQL seed bundle.`
+      );
+    }
+  }
+  return { verifiedCount: credentials.length, hashesByUserId };
+}
+
+function buildExistingDbHashGuardBlock(
+  fixture: DummyMasterFixture,
+  hashesByUserId: ReadonlyMap<string, string>
+): string {
+  const expectedHashValues = fixture.accounts
+    .map((u) => `      (${sqlString(u.id)}, ${sqlString(hashesByUserId.get(u.id)!)})`)
+    .join(",\n");
+
+  return [
+    "-- 3A. Pengaman Hash Existing Database (Mode Non-Rotasi: Hentikan Jika Hash DB Tidak Cocok)",
+    "DO $sparta_seed_hash_guard$",
+    "DECLARE",
+    "  v_mismatch_count INTEGER;",
+    "BEGIN",
+    "  SELECT COUNT(*)::int INTO v_mismatch_count",
+    "  FROM (",
+    "    VALUES",
+    expectedHashValues,
+    "  ) AS expected(id, expected_hash)",
+    "  JOIN public.users u ON u.id = expected.id",
+    "  WHERE u.password_hash IS NOT NULL",
+    "    AND u.password_hash <> expected.expected_hash;",
+    "",
+    "  IF v_mismatch_count > 0 THEN",
+    "    RAISE EXCEPTION 'ABORT_DUMMY_SEED_HASH_MISMATCH: Ditemukan % akun di database dengan password_hash yang berbeda dari bundle SQL. Hentikan seeding dan gunakan regenerasi --rotate-passwords secara eksplisit bila rotasi memang diinginkan.', v_mismatch_count;",
+    "  END IF;",
+    "END",
+    "$sparta_seed_hash_guard$;",
+  ].join("\n");
+}
+
 export function buildDummySeedBundleSql(
   fixture: DummyMasterFixture,
   hashesByUserId: ReadonlyMap<string, string>,
@@ -356,7 +427,7 @@ export function buildDummySeedBundleSql(
     ? "EXCLUDED.password_hash"
     : "COALESCE(public.users.password_hash, EXCLUDED.password_hash)";
 
-  return [
+  const lines: string[] = [
     "-- ============================================================================",
     "-- SPARTA SIAGA — Offline SQL Seeding Bundle untuk Database `siaga_dummy`",
     "-- Dihasilkan secara deterministik dari single-source-of-truth fixture dummy.",
@@ -393,6 +464,13 @@ export function buildDummySeedBundleSql(
     "  fr_type = EXCLUDED.fr_type,",
     "  branch_emergency_contact = EXCLUDED.branch_emergency_contact;",
     "",
+  ];
+
+  if (!rotatePasswords) {
+    lines.push(buildExistingDbHashGuardBlock(fixture, hashesByUserId), "");
+  }
+
+  lines.push(
     "-- 3. Seeding Idempotent 57 Akun Dummy (56 Akun Cabang + 1 HO Admin Bukan System Admin)",
     "INSERT INTO public.users (",
     "  id, external_user_id, nik, name, email, system_role, business_role, scope, branch, status, source, password_hash",
@@ -429,8 +507,10 @@ export function buildDummySeedBundleSql(
     buildPostSeedValidationBlock(fixture),
     "",
     "COMMIT;",
-    "",
-  ].join("\n");
+    ""
+  );
+
+  return lines.join("\n");
 }
 
 function stripSqlCommentsAndQuotedLiterals(sql: string): string {
@@ -554,6 +634,28 @@ export function validateSeedBundleSqlOffline(
   if (usersInsertMatch[0].includes("'ADMIN'")) {
     throw new Error("SQL seed bundle dilarang menyertakan system_role 'ADMIN' pada INSERT INTO public.users.");
   }
+  const userHashes = extractUserHashesFromSeedSql(bundleSql);
+  if (userHashes.size !== fixture.accounts.length) {
+    throw new Error(
+      `Jumlah pasangan (id, password_hash) pada INSERT INTO public.users harus ${fixture.accounts.length}, ditemukan ${userHashes.size}.`
+    );
+  }
+  const isNonRotationSql = bundleSql.includes(
+    "COALESCE(public.users.password_hash, EXCLUDED.password_hash)"
+  );
+  if (isNonRotationSql) {
+    const hashGuardIdx = bundleSql.indexOf("DO $sparta_seed_hash_guard$");
+    const usersInsertIdx = bundleSql.indexOf("INSERT INTO public.users");
+    if (
+      hashGuardIdx === -1 ||
+      hashGuardIdx > usersInsertIdx ||
+      !bundleSql.includes("ABORT_DUMMY_SEED_HASH_MISMATCH")
+    ) {
+      throw new Error(
+        "Mode non-rotasi wajib menyertakan blok guard $sparta_seed_hash_guard$ (ABORT_DUMMY_SEED_HASH_MISMATCH) sebelum INSERT INTO public.users."
+      );
+    }
+  }
   checks.push("Seluruh 57 akun (56 cabang + 1 HO Admin non-ADMIN) dengan 57 hash bcrypt unik termuat");
 
   for (const perm of fixture.rolePermissions) {
@@ -613,6 +715,173 @@ function parseArgs(argv: readonly string[]): {
   return { checkOnly, rotatePasswords, outPath, credentialsOutPath, help };
 }
 
+export interface GenerateOrReuseSeedBundleResult {
+  status: "WRITTEN" | "REUSED_EXISTING" | "ROTATED";
+  credentialsWritten: boolean;
+  credentialsMatchedCount: number;
+  report: SeedBundleValidationReport;
+}
+
+export async function generateOrReuseSeedBundle(options: {
+  outPath: string;
+  credentialsOutPath: string;
+  fixture: DummyMasterFixture;
+  eligibleMigrations: readonly MigrationFileEntry[];
+  rotatePasswords?: boolean;
+  bcryptRounds?: number;
+}): Promise<GenerateOrReuseSeedBundleResult> {
+  const rotatePasswords = Boolean(options.rotatePasswords);
+  const rounds = options.bcryptRounds ?? 12;
+  const sqlExists = fs.existsSync(options.outPath);
+  const credsExists = fs.existsSync(options.credentialsOutPath);
+
+  if (!rotatePasswords) {
+    if (credsExists) {
+      const existingCreds = loadExistingDummyCredentials(
+        options.credentialsOutPath,
+        options.fixture
+      );
+
+      if (sqlExists) {
+        const existingSql = fs.readFileSync(options.outPath, "utf8");
+        const { verifiedCount, hashesByUserId } =
+          await verifyCredentialsMatchSeedSql(existingCreds, existingSql);
+
+        // Pastikan generator memelihara struktur SQL terbaru tanpa menimpa hash atau kredensial
+        const rebuiltSql = buildDummySeedBundleSql(
+          options.fixture,
+          hashesByUserId,
+          options.eligibleMigrations,
+          { rotatePasswords: false }
+        );
+
+        if (rebuiltSql === existingSql) {
+          const existingReport = validateSeedBundleSqlOffline(
+            existingSql,
+            options.fixture,
+            options.eligibleMigrations
+          );
+          return {
+            status: "REUSED_EXISTING",
+            credentialsWritten: false,
+            credentialsMatchedCount: verifiedCount,
+            report: existingReport,
+          };
+        }
+
+        const updatedReport = validateSeedBundleSqlOffline(
+          rebuiltSql,
+          options.fixture,
+          options.eligibleMigrations
+        );
+        for (const cred of existingCreds) {
+          if (rebuiltSql.includes(cred.password)) {
+            throw new Error(
+              "SECURITY_VIOLATION: Password plaintext terdeteksi di dalam file SQL bundle."
+            );
+          }
+        }
+        fs.writeFileSync(options.outPath, rebuiltSql, { encoding: "utf8" });
+        return {
+          status: "WRITTEN",
+          credentialsWritten: false,
+          credentialsMatchedCount: verifiedCount,
+          report: updatedReport,
+        };
+      }
+
+      const hashesByUserId = new Map<string, string>();
+      for (const cred of existingCreds) {
+        hashesByUserId.set(cred.id, await bcrypt.hash(cred.password, rounds));
+      }
+      const sql = buildDummySeedBundleSql(
+        options.fixture,
+        hashesByUserId,
+        options.eligibleMigrations,
+        { rotatePasswords: false }
+      );
+      const report = validateSeedBundleSqlOffline(
+        sql,
+        options.fixture,
+        options.eligibleMigrations
+      );
+      for (const cred of existingCreds) {
+        if (sql.includes(cred.password)) {
+          throw new Error(
+            "SECURITY_VIOLATION: Password plaintext terdeteksi di dalam file SQL bundle."
+          );
+        }
+      }
+      fs.mkdirSync(path.dirname(options.outPath), { recursive: true });
+      fs.writeFileSync(options.outPath, sql, { encoding: "utf8" });
+      return {
+        status: "WRITTEN",
+        credentialsWritten: false,
+        credentialsMatchedCount: existingCreds.length,
+        report,
+      };
+    }
+
+    if (sqlExists) {
+      throw new Error(
+        `MISSING_CREDENTIALS_FOR_EXISTING_BUNDLE: SQL seeding bundle sudah ada di '${options.outPath}', tetapi file kredensial '${options.credentialsOutPath}' tidak ditemukan. Regenerasi dibatalkan agar tidak menciptakan ketidakcocokan password. Gunakan --rotate-passwords secara eksplisit jika ingin merotasi seluruh password.`
+      );
+    }
+  }
+
+  const { credentials, hashesByUserId } = await generateDummyCredentialsWithHashes(
+    options.fixture,
+    { bcryptRounds: rounds }
+  );
+  const sql = buildDummySeedBundleSql(
+    options.fixture,
+    hashesByUserId,
+    options.eligibleMigrations,
+    { rotatePasswords }
+  );
+  const report = validateSeedBundleSqlOffline(
+    sql,
+    options.fixture,
+    options.eligibleMigrations
+  );
+  for (const cred of credentials) {
+    if (sql.includes(cred.password)) {
+      throw new Error(
+        "SECURITY_VIOLATION: Password plaintext terdeteksi di dalam file SQL bundle."
+      );
+    }
+  }
+
+  fs.mkdirSync(path.dirname(options.outPath), { recursive: true });
+  fs.writeFileSync(options.outPath, sql, { encoding: "utf8" });
+
+  fs.mkdirSync(path.dirname(options.credentialsOutPath), { recursive: true });
+  fs.writeFileSync(
+    options.credentialsOutPath,
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        targetDatabase: EXPECTED_BUNDLE_DATABASE,
+        seedBundlePath: path.relative(process.cwd(), options.outPath).replace(/\\/g, "/"),
+        seedBundleSha256: report.bundleSha256,
+        note: "RAHASIA/INTERNAL — File ini berada di folder gitignored dan JANGAN pernah di-commit atau dibagikan di log.",
+        accountsCount: credentials.length,
+        accounts: credentials,
+      },
+      null,
+      2
+    ),
+    { encoding: "utf8", mode: 0o600 }
+  );
+
+  return {
+    status: rotatePasswords ? "ROTATED" : "WRITTEN",
+    credentialsWritten: true,
+    credentialsMatchedCount: credentials.length,
+    report,
+  };
+}
+
 async function main() {
   const { checkOnly, rotatePasswords, outPath, credentialsOutPath, help } =
     parseArgs(process.argv.slice(2));
@@ -632,6 +901,7 @@ Usage:
 
   const allMigrations = (await loadMigrationFiles()) as MigrationFileEntry[];
   const { eligible } = selectEligibleDummyMigrations(allMigrations);
+  const resolvedCredentialsPath = validateCredentialsExportPath(credentialsOutPath);
 
   if (checkOnly) {
     if (!fs.existsSync(outPath)) {
@@ -641,12 +911,25 @@ Usage:
     }
     const existingSql = fs.readFileSync(outPath, "utf8");
     const report = validateSeedBundleSqlOffline(existingSql, fixture, eligible);
+    let credentialsMatchedCount: number | null = null;
+    if (fs.existsSync(resolvedCredentialsPath)) {
+      const existingCreds = loadExistingDummyCredentials(
+        resolvedCredentialsPath,
+        fixture
+      );
+      const matchRes = await verifyCredentialsMatchSeedSql(existingCreds, existingSql);
+      credentialsMatchedCount = matchRes.verifiedCount;
+    }
     console.log(
       JSON.stringify(
         {
           mode: "check",
           status: "VALID",
           outPath: path.relative(process.cwd(), outPath).replace(/\\/g, "/"),
+          credentialsPath: fs.existsSync(resolvedCredentialsPath)
+            ? path.relative(process.cwd(), resolvedCredentialsPath).replace(/\\/g, "/")
+            : null,
+          credentialsMatchedCount,
           ...report,
         },
         null,
@@ -656,56 +939,27 @@ Usage:
     return;
   }
 
-  const resolvedCredentialsPath = validateCredentialsExportPath(credentialsOutPath);
-  const { credentials, hashesByUserId } = await generateDummyCredentialsWithHashes(
+  const outcome = await generateOrReuseSeedBundle({
+    outPath,
+    credentialsOutPath: resolvedCredentialsPath,
     fixture,
-    { bcryptRounds: 12 }
-  );
-
-  const sql = buildDummySeedBundleSql(fixture, hashesByUserId, eligible, {
+    eligibleMigrations: eligible,
     rotatePasswords,
+    bcryptRounds: 12,
   });
-  const report = validateSeedBundleSqlOffline(sql, fixture, eligible);
-
-  // Pastikan plaintext password tidak pernah bocor ke dalam SQL bundle
-  for (const cred of credentials) {
-    if (sql.includes(cred.password)) {
-      throw new Error("SECURITY_VIOLATION: Password plaintext terdeteksi di dalam file SQL bundle.");
-    }
-  }
-
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, sql, { encoding: "utf8" });
-
-  fs.mkdirSync(path.dirname(resolvedCredentialsPath), { recursive: true });
-  fs.writeFileSync(
-    resolvedCredentialsPath,
-    JSON.stringify(
-      {
-        generatedAt: new Date().toISOString(),
-        targetDatabase: EXPECTED_BUNDLE_DATABASE,
-        seedBundlePath: path.relative(process.cwd(), outPath).replace(/\\/g, "/"),
-        seedBundleSha256: report.bundleSha256,
-        note: "RAHASIA/INTERNAL — File ini berada di folder gitignored dan JANGAN pernah di-commit atau dibagikan di log.",
-        accountsCount: credentials.length,
-        accounts: credentials,
-      },
-      null,
-      2
-    ),
-    { encoding: "utf8", mode: 0o600 }
-  );
 
   console.log(
     JSON.stringify(
       {
         mode: "generate",
-        status: "WRITTEN",
+        status: outcome.status,
+        credentialsWritten: outcome.credentialsWritten,
+        credentialsMatchedCount: outcome.credentialsMatchedCount,
         outPath: path.relative(process.cwd(), outPath).replace(/\\/g, "/"),
         credentialsPath: path
           .relative(process.cwd(), resolvedCredentialsPath)
           .replace(/\\/g, "/"),
-        ...report,
+        ...outcome.report,
       },
       null,
       2

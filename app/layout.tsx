@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import "./globals.css";
 import { Inter } from "next/font/google";
 import { cn } from "@/lib/utils";
+import { isDummyEnvironment } from "@/lib/environment-policy";
 
 const inter = Inter({subsets:['latin'],variable:'--font-sans'});
 
@@ -39,10 +40,18 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const isDummy = isDummyEnvironment();
+
   return (
-    <html lang="id" className={cn("font-sans", inter.variable)}>
+    <html
+      lang="id"
+      className={cn("font-sans", inter.variable)}
+      data-sparta-env={isDummy ? "dummy" : undefined}
+    >
       <head>
-        <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+        {!isDummy && (
+          <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+        )}
         <link
           rel="stylesheet"
           href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -51,7 +60,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased selection:bg-red-500/20 selection:text-red-500">
-        <PwaRegister />
+        {!isDummy && <PwaRegister />}
           <TooltipProvider>
             {children}
           </TooltipProvider>

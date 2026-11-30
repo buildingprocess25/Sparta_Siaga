@@ -2,7 +2,16 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySession } from './lib/jwt';
 import { hasCurrentRefreshEnvironment } from './lib/session-environment';
-import { isGateRequired, hasVerifiedGate, isDevelopmentReadOnlyMode, isReadOnlyLoopbackAllowed } from './lib/environment-policy';
+import {
+  isGateRequired,
+  hasVerifiedGate,
+  isDevelopmentReadOnlyMode,
+  isDummyEnvironment,
+  isDummyEnvironmentRequested,
+  isReadOnlyLoopbackAllowed,
+} from './lib/environment-policy';
+import { getAccessTokenCookieName, getRefreshTokenCookieName } from './lib/session-config';
+import { getAppBasePath, withAppBasePath } from './lib/app-base-path';
 
 const READONLY_ALLOWED_POST_PATHS = new Set([
   '/api/auth/quick-login',
@@ -22,8 +31,65 @@ function isReadOnlyBlockedEndpoint(pathname: string): boolean {
   );
 }
 
+function isDummyBlockedEndpoint(pathname: string, method: string): boolean {
+  const upperMethod = method.toUpperCase();
+  if (
+    pathname === '/internal/sparta/provision' ||
+    pathname.startsWith('/api/simulation/') ||
+    pathname === '/api/notifications/worker' ||
+    pathname === '/api/incidents/expiration' ||
+    pathname === '/api/notifications/approval-outbox' ||
+    pathname === '/api/stores/sync' ||
+    pathname.startsWith('/api/integrations/') ||
+    pathname === '/api/admin/users/sync' ||
+    pathname === '/api/notifications/push/subscribe' ||
+    pathname === '/api/notifications/push/test' ||
+    pathname === '/api/aho' ||
+    pathname.startsWith('/api/aho/') ||
+    pathname === '/api/auth/quick-login' ||
+    pathname === '/api/auth/gate-verify' ||
+    pathname === '/api/profile/avatar'
+  ) {
+    return true;
+  }
+  if (pathname === '/api/admin/email' && upperMethod !== 'GET') {
+    return true;
+  }
+  if (pathname === '/api/admin/testing-mode' && upperMethod !== 'GET') {
+    return true;
+  }
+  return false;
+}
+
 export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const rawPathname = request.nextUrl.pathname;
+  const configuredBasePath = getAppBasePath();
+  const pathname =
+    configuredBasePath && rawPathname.startsWith(`${configuredBasePath}/`)
+      ? rawPathname.slice(configuredBasePath.length)
+      : configuredBasePath && rawPathname === configuredBasePath
+        ? '/'
+        : rawPathname;
+  const loginPathname = request.nextUrl.basePath ? '/login' : withAppBasePath('/login');
+
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    if (pathname === '/auth/sso/callback') {
+      const ssoDenied = request.nextUrl.clone();
+      ssoDenied.pathname = loginPathname;
+      ssoDenied.search = '?error=DummyModeSsoDisabled';
+      return NextResponse.redirect(ssoDenied);
+    }
+    if (isDummyBlockedEndpoint(pathname, request.method)) {
+      return NextResponse.json(
+        {
+          error: 'DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED',
+          code: 'DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED',
+          message: 'Operasi ini dinonaktifkan pada Ekosistem Dummy.',
+        },
+        { status: 403 }
+      );
+    }
+  }
 
   if (isDevelopmentReadOnlyMode()) {
     if (!isReadOnlyLoopbackAllowed(request)) {
@@ -109,12 +175,15 @@ export async function proxy(request: NextRequest) {
   if (isPwaOrStatic || machineRoute || gateEntry) return NextResponse.next();
   if (isGateRequired(request) && !hasVerifiedGate(request)) {
     if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'GATE_VERIFICATION_REQUIRED' }, { status: 403 });
-    return NextResponse.redirect(new URL('/login', request.url));
+    const gateLoginUrl = request.nextUrl.clone();
+    gateLoginUrl.pathname = loginPathname;
+    gateLoginUrl.search = '';
+    return NextResponse.redirect(gateLoginUrl);
   }
   if (isPublicVapidKeyRequest || publicPrefixes.some((p) => pathname === p)) return NextResponse.next();
 
-  const sessionToken = request.cookies.get('siaga_session')?.value;
-  const refreshToken = request.cookies.get('siaga_refresh')?.value;
+  const sessionToken = request.cookies.get(getAccessTokenCookieName())?.value;
+  const refreshToken = request.cookies.get(getRefreshTokenCookieName())?.value;
 
   // 2. If valid short-lived access token is present, allow immediately
   if (sessionToken) {
@@ -139,7 +208,9 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  const loginUrl = new URL('/login', request.url);
+  const loginUrl = request.nextUrl.clone();
+  loginUrl.pathname = loginPathname;
+  loginUrl.search = '';
   return NextResponse.redirect(loginUrl);
 }
 

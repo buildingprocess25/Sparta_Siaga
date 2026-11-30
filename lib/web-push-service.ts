@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { getDbPool, isTestingModeActiveSync } from './db';
 import { ensureWebPushConfigured } from './web-push-config';
 import { branchMasterEnabled, branchSqlParameter } from './sparta-rollout';
-import { isDevelopmentReadOnlyMode } from './environment-policy';
+import { isDevelopmentReadOnlyMode, isDummyEnvironment, isDummyEnvironmentRequested } from './environment-policy';
 
 export function buildPushSubscriptionBranchClause(targetParam: string): string {
   return branchMasterEnabled()
@@ -73,7 +73,7 @@ let tableEnsured = false;
  * Ensures the user_push_subscriptions table exists with all necessary columns for delivery tracking.
  */
 export async function ensurePushSubscriptionTable(): Promise<void> {
-  if (tableEnsured || isDevelopmentReadOnlyMode()) return;
+  if (tableEnsured || isDevelopmentReadOnlyMode() || isDummyEnvironment() || isDummyEnvironmentRequested()) return;
   const pool = getDbPool();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS user_push_subscriptions (
@@ -135,6 +135,9 @@ export async function savePushSubscription(params: {
   auth: string;
   userAgent?: string | null;
 }): Promise<string> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error("DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED: Registrasi Web Push dinonaktifkan pada Ekosistem Dummy.");
+  }
   await ensurePushSubscriptionTable();
   const pool = getDbPool();
   const endpointHash = crypto.createHash("sha256").update(params.endpoint).digest("hex").slice(0, 24);
@@ -174,6 +177,9 @@ export async function savePushSubscription(params: {
  * Unsubscribes a user device by endpoint.
  */
 export async function deletePushSubscription(endpoint: string, userId?: string): Promise<boolean> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error("DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED: Perubahan Web Push dinonaktifkan pada Ekosistem Dummy.");
+  }
   await ensurePushSubscriptionTable();
   const pool = getDbPool();
   let res;
@@ -201,16 +207,19 @@ export async function sendSinglePushNotification(
 ): Promise<PushDeliveryOutcome> {
   const deviceType: DeviceType = (sub.device_type as DeviceType) || detectDeviceType(sub.user_agent || null);
 
-  if (isTestingModeActiveSync() || isDevelopmentReadOnlyMode()) {
+  const isDummy = isDummyEnvironment() || isDummyEnvironmentRequested();
+  if (isDummy || isTestingModeActiveSync() || isDevelopmentReadOnlyMode()) {
     return {
       endpoint: sub.endpoint,
       userId: sub.user_id,
       deviceType,
       branch: sub.branch || null,
       success: false,
-      error: isDevelopmentReadOnlyMode()
-        ? 'Suppressed: Development Read-Only mode is active'
-        : 'Suppressed: Testing Mode is active',
+      error: isDummy
+        ? 'Suppressed: Dummy Ecosystem mode is active'
+        : isDevelopmentReadOnlyMode()
+          ? 'Suppressed: Development Read-Only mode is active'
+          : 'Suppressed: Testing Mode is active',
     };
   }
 
@@ -341,9 +350,6 @@ export async function dispatchEarthquakePushNotifications(params: {
   priorityStoresCount?: number;
   url?: string;
 }): Promise<PushDispatchSummary> {
-  await ensurePushSubscriptionTable();
-  const pool = getDbPool();
-
   const summary: PushDispatchSummary = {
     attempted: 0,
     delivered: 0,
@@ -358,10 +364,13 @@ export async function dispatchEarthquakePushNotifications(params: {
     outcomes: [],
   };
 
-  if (isTestingModeActiveSync() || isDevelopmentReadOnlyMode()) {
-    console.log('[Web Push] 🛑 SUPPRESSED: Testing / Read-Only Mode active. Real push notifications blocked.');
+  if (isDummyEnvironment() || isDummyEnvironmentRequested() || isTestingModeActiveSync() || isDevelopmentReadOnlyMode()) {
+    console.log('[Web Push] 🛑 SUPPRESSED: Dummy / Testing / Read-Only Mode active. Real push notifications blocked.');
     return summary;
   }
+
+  await ensurePushSubscriptionTable();
+  const pool = getDbPool();
 
   try {
     // 1. Fetch eligible subscriptions:

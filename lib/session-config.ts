@@ -1,5 +1,24 @@
+import { getAppBasePath, isDummyEnvironmentRequested } from "./app-base-path";
+
 export const ACCESS_TOKEN_COOKIE = "siaga_session";
 export const REFRESH_TOKEN_COOKIE = "siaga_refresh";
+export const DUMMY_ACCESS_TOKEN_COOKIE = "siaga_dummy_session";
+export const DUMMY_REFRESH_TOKEN_COOKIE = "siaga_dummy_refresh";
+
+export function getAccessTokenCookieName(env: NodeJS.ProcessEnv = process.env): string {
+  return isDummyEnvironmentRequested(env) ? DUMMY_ACCESS_TOKEN_COOKIE : ACCESS_TOKEN_COOKIE;
+}
+
+export function getRefreshTokenCookieName(env: NodeJS.ProcessEnv = process.env): string {
+  return isDummyEnvironmentRequested(env) ? DUMMY_REFRESH_TOKEN_COOKIE : REFRESH_TOKEN_COOKIE;
+}
+
+export function readCookieFromHeader(cookieHeader: string, cookieName: string): string | undefined {
+  if (!cookieHeader || !cookieName) return undefined;
+  const escaped = cookieName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]+)`));
+  return match?.[1];
+}
 
 export const ACCESS_TOKEN_MAX_AGE = 15 * 60; // 15 minutes
 export const REFRESH_TOKEN_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
@@ -28,11 +47,15 @@ export function getSessionCookieOptions(
     secure = env.NODE_ENV === "production" && !isLocalUrl;
   }
 
+  const cookiePath = isDummyEnvironmentRequested(env)
+    ? getAppBasePath(env) || "/"
+    : "/";
+
   return {
     httpOnly: true,
     secure,
     sameSite: "lax",
-    path: "/",
+    path: cookiePath,
   };
 }
 

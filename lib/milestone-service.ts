@@ -13,7 +13,7 @@ import { saveMilestoneDocument, validateMilestoneDocumentMagicBytes } from "./mi
 import { EstimationIntegrationService } from "./estimation-service";
 import { samePortalBranch } from "./sparta-master-sync";
 import { effectiveBranchValue } from "./sparta-rollout";
-import { isDevelopmentReadOnlyMode } from "./environment-policy";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
 
 let tablesEnsured = false;
 
@@ -122,7 +122,7 @@ export async function checkOperationalProgressGating(
 }
 
 export async function ensureMilestoneTables(): Promise<void> {
-  if (tablesEnsured || isDevelopmentReadOnlyMode()) return;
+  if (tablesEnsured || isDevelopmentReadOnlyMode() || isDummyEnvironment()) return;
   const pool = getDbPool();
 
   await pool.query(`
