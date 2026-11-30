@@ -1,15 +1,9 @@
 import { fileURLToPath } from 'node:url';
+import { validateRuntimeEnvironmentConsistency } from './lib/runtime-env-consistency.mjs';
 
-function resolveNormalizedBasePath(raw) {
-  const trimmed = (raw || '').trim();
-  if (!trimmed || trimmed === '/') return '';
-  const withSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  return withSlash.replace(/\/+$/, '');
-}
-
-const appBasePath = resolveNormalizedBasePath(
-  process.env.NEXT_PUBLIC_APP_BASE_PATH || process.env.SPARTA_APP_BASE_PATH || ''
-);
+const envConsistency = validateRuntimeEnvironmentConsistency(process.env);
+const appBasePath = envConsistency.appBasePath;
+const isDummyBuild = envConsistency.isDummy;
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -30,14 +24,17 @@ const nextConfig = {
       'backups/**/*',
       'graphify-out/**/*',
       'public/simulasi-uat/**/*',
-      'public/uploads/progress/**/*',
+      'public/uploads/**/*',
+      'storage/**/*',
+      'storage-dummy/**/*',
+      'database/dummy/bundles/siaga_dummy_seed.sql',
     ],
   },
   turbopack: {
     root: fileURLToPath(new URL('.', import.meta.url)),
   },
   async headers() {
-    return [
+    const baseHeaders = [
       {
         source: '/:path*',
         headers: [
@@ -54,13 +51,6 @@ const nextConfig = {
         ],
       },
       {
-        source: '/sw.js',
-        headers: [
-          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
-          { key: 'Service-Worker-Allowed', value: '/' },
-        ],
-      },
-      {
         source: '/manifest.webmanifest',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' },
@@ -73,6 +63,18 @@ const nextConfig = {
         ],
       },
     ];
+
+    if (!isDummyBuild) {
+      baseHeaders.push({
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Service-Worker-Allowed', value: '/' },
+        ],
+      });
+    }
+
+    return baseHeaders;
   },
   async rewrites() {
     return [

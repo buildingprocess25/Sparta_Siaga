@@ -3,6 +3,8 @@
  * Supports Android Chrome, iOS 16.4+ Safari PWA (Standalone), and Desktop browsers.
  */
 
+import { isDummyClientMode, withAppBasePath } from "./app-base-path";
+
 /**
  * Converts a base64url-encoded string to a Uint8Array for PushManager.subscribe.
  */
@@ -25,6 +27,9 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array {
  * Checks whether the current browser environment supports native Web Push.
  */
 export function isPushManagerSupported(): boolean {
+  if (isDummyClientMode()) {
+    return false;
+  }
   return (
     typeof window !== 'undefined' &&
     'serviceWorker' in navigator &&
@@ -98,7 +103,7 @@ export async function registerPushSubscription(): Promise<{
 
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          keyRes = await fetch('/api/notifications/push/subscribe');
+          keyRes = await fetch(withAppBasePath('/api/notifications/push/subscribe'));
           if (keyRes.ok) {
             keyData = await keyRes.json();
             if (keyData?.publicKey) break;
@@ -135,7 +140,7 @@ export async function registerPushSubscription(): Promise<{
 
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-          saveRes = await fetch('/api/notifications/push/subscribe', {
+          saveRes = await fetch(withAppBasePath('/api/notifications/push/subscribe'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -204,7 +209,7 @@ export async function unregisterPushSubscription(): Promise<{
       const endpoint = subscription.endpoint;
       await subscription.unsubscribe();
 
-      await fetch('/api/notifications/push/subscribe', {
+      await fetch(withAppBasePath('/api/notifications/push/subscribe'), {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ endpoint }),

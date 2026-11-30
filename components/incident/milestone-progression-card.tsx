@@ -26,6 +26,7 @@ import {
   IncidentRecord,
 } from "@/types/incident";
 import { UserIdentity } from "@/lib/identity";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface MilestoneProgressionCardProps {
   incident: IncidentRecord;
@@ -62,7 +63,7 @@ export function MilestoneProgressionCard({
   const loadMilestones = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/incidents/${incident.id}/milestones`);
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/milestones`));
       if (res.ok) {
         const json = await res.json();
         const list = Array.isArray(json.data)
@@ -145,7 +146,7 @@ export function MilestoneProgressionCard({
         formData.append("notes", submitNotes.trim());
       }
 
-      const res = await fetch(`/api/incidents/${incident.id}/milestones`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/milestones`), {
         method: "POST",
         body: formData,
       });
@@ -536,7 +537,7 @@ export function MilestoneProgressionCard({
                   {isCompleted && ms.documentStorageKey && (
                     <div className="flex items-center gap-2 self-start sm:self-auto">
                       <a
-                        href={`/api/incidents/${incident.id}/milestones/document/${ms.documentStorageKey}`}
+                        href={withAppBasePath(`/api/incidents/${incident.id}/milestones/document/${ms.documentStorageKey}`)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-[#1D5AA6] dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
@@ -591,7 +592,7 @@ export function MilestoneProgressionCard({
                               <span>{rev.actorName}</span>
                             </div>
                             <a
-                              href={`/api/incidents/${incident.id}/milestones/document/${rev.documentStorageKey}`}
+                              href={withAppBasePath(`/api/incidents/${incident.id}/milestones/document/${rev.documentStorageKey}`)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="text-blue-600 hover:underline"
@@ -625,7 +626,7 @@ export function MilestoneProgressionCard({
         <div className="flex items-center gap-2">
           {/* Initial PDF */}
           <a
-            href={`/api/incidents/${incident.id}/export/initial-pdf`}
+            href={withAppBasePath(`/api/incidents/${incident.id}/export/initial-pdf`)}
             target="_blank"
             rel="noopener noreferrer"
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition-colors shadow-sm flex items-center gap-1.5"
@@ -637,7 +638,7 @@ export function MilestoneProgressionCard({
           {/* Final PDF (Enabled when CLOSED) */}
           {isClosed ? (
             <a
-              href={`/api/incidents/${incident.id}/export/final-pdf`}
+              href={withAppBasePath(`/api/incidents/${incident.id}/export/final-pdf`)}
               target="_blank"
               rel="noopener noreferrer"
               className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-sm flex items-center gap-1.5"

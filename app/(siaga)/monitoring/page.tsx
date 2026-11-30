@@ -38,6 +38,7 @@ import type { Store } from "@/types/store";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 function MonitoringDeepLinkHandler() {
   const searchParams = useSearchParams();
@@ -178,7 +179,7 @@ export default function MonitoringPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/stores/sync")
+    fetch(withAppBasePath("/api/stores/sync"))
       .then((r) => (r.ok ? r.json() : null))
       .then((res) => {
         if (res?.lastSync) {
@@ -274,7 +275,7 @@ export default function MonitoringPage() {
     }
 
     setFacilityFetchError(false);
-    fetch(`/api/locations/facilities?${params}`, {
+    fetch(withAppBasePath(`/api/locations/facilities?${params}`), {
       cache: "no-store",
       signal: controller.signal,
     })

@@ -23,6 +23,7 @@ import { EstimationRouteRecord, HandlerType } from "@/lib/estimation-service";
 import { EstimationStatusCard } from "./estimation-status-card";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
 import { getExternalSystemConfig } from "@/lib/external-systems-config";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface EstimationModalProps {
   isOpen: boolean;
@@ -62,11 +63,11 @@ export function EstimationModal({
       setErrorMessage(null);
 
       Promise.all([
-        fetch("/api/auth/me").then((res) => (res.ok ? res.json() : null)),
-        fetch(`/api/incidents/${incident.id}/permissions`).then((res) =>
+        fetch(withAppBasePath("/api/auth/me")).then((res) => (res.ok ? res.json() : null)),
+        fetch(withAppBasePath(`/api/incidents/${incident.id}/permissions`)).then((res) =>
           res.ok ? res.json() : null
         ),
-        fetch(`/api/incidents/${incident.id}/estimation`).then((res) =>
+        fetch(withAppBasePath(`/api/incidents/${incident.id}/estimation`)).then((res) =>
           res.ok ? res.json() : null
         ),
       ])
@@ -123,7 +124,7 @@ export function EstimationModal({
     setErrorMessage(null);
 
     try {
-      const res = await fetch(`/api/incidents/${incident.id}/estimation`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/estimation`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -905,8 +905,9 @@ test("E. Pencegahan seluruh efek samping eksternal di sisi server dan kompatibil
       assert.ok(unauthProxyRes.headers.get("location")?.endsWith("/login"));
 
       const swJs = fs.readFileSync(path.join(process.cwd(), "public", "sw.js"), "utf8");
-      assert.ok(swJs.includes('url.pathname === "/pengujian" || url.pathname.startsWith("/pengujian/")'));
-      assert.ok(swJs.includes('clientPath === "/pengujian" || clientPath.startsWith("/pengujian/")'));
+      assert.ok(swJs.includes('const EXCLUDED_SUBPATHS = ["/pengujian"]'));
+      assert.ok(swJs.includes("isExcludedSubpath(url.pathname) || isExcludedReferrer(request.referrer)"));
+      assert.ok(swJs.includes("isExcludedSubpath(clientPath)"));
     }
   );
 });

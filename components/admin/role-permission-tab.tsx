@@ -32,6 +32,7 @@ import {
   PermissionDefinition,
   ROLE_PERMISSION_CATALOG,
 } from "@/types/permission";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface RoleData {
   key: string;
@@ -59,7 +60,7 @@ export function RolePermissionTab() {
   const fetchRolesData = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/permissions/roles");
+      const res = await fetch(withAppBasePath("/api/admin/permissions/roles"));
       if (!res.ok) throw new Error("Gagal mengambil data hak akses role");
       const json = await res.json();
       setRoles(json.data.roles);
@@ -118,7 +119,7 @@ export function RolePermissionTab() {
     }
 
     try {
-      const res = await fetch(`/api/admin/permissions/roles/${selectedRoleKey}`, {
+      const res = await fetch(withAppBasePath(`/api/admin/permissions/roles/${selectedRoleKey}`), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ permissions: permissionsToSave }),

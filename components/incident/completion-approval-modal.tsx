@@ -11,6 +11,7 @@ import {
   CompletionApprovalHistoryRecord,
 } from "@/lib/completion-approval-service";
 import { ShieldCheck, UserCheck } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface CompletionApprovalModalProps {
   incident: IncidentRecord | null;
@@ -49,10 +50,10 @@ export function CompletionApprovalModal({
     setLoading(true);
     try {
       const [identityRes, permRes, compRes, progRes] = await Promise.all([
-        fetch("/api/auth/me", { cache: "no-store" }),
-        fetch(`/api/incidents/${encodeURIComponent(incident.id)}/permissions`, { cache: "no-store" }),
-        fetch(`/api/incidents/${encodeURIComponent(incident.id)}/completion`, { cache: "no-store" }),
-        fetch(`/api/incidents/${encodeURIComponent(incident.id)}/progress`, { cache: "no-store" }),
+        fetch(withAppBasePath("/api/auth/me"), { cache: "no-store" }),
+        fetch(withAppBasePath(`/api/incidents/${encodeURIComponent(incident.id)}/permissions`), { cache: "no-store" }),
+        fetch(withAppBasePath(`/api/incidents/${encodeURIComponent(incident.id)}/completion`), { cache: "no-store" }),
+        fetch(withAppBasePath(`/api/incidents/${encodeURIComponent(incident.id)}/progress`), { cache: "no-store" }),
       ]);
 
       const [identityJson, permJson, compJson, progJson] = await Promise.all([

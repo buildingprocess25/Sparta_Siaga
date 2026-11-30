@@ -39,6 +39,7 @@ import { UserIdentity } from "@/lib/identity";
 import { AppDialog } from "@/components/shared/app-dialog";
 import { MilestoneProgressionCard } from "./milestone-progression-card";
 import { getReportSourceInfo } from "@/lib/display-formatters";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface MaintenanceTrackingModalProps {
   incident: IncidentRecord | null;
@@ -175,11 +176,11 @@ export function MaintenanceTrackingModal({
 
     try {
       const [meRes, permRes, estRes, progRes, compRes] = await Promise.all([
-        fetch("/api/auth/me").then((r) => (r.ok ? r.json() : null)),
-        fetch(`/api/incidents/${incident.id}/permissions`).then((r) => (r.ok ? r.json() : null)),
-        fetch(`/api/incidents/${incident.id}/estimation`).then((r) => (r.ok ? r.json() : null)),
-        fetch(`/api/incidents/${incident.id}/progress`).then((r) => (r.ok ? r.json() : null)),
-        fetch(`/api/incidents/${incident.id}/completion`).then((r) => (r.ok ? r.json() : null)),
+        fetch(withAppBasePath("/api/auth/me")).then((r) => (r.ok ? r.json() : null)),
+        fetch(withAppBasePath(`/api/incidents/${incident.id}/permissions`)).then((r) => (r.ok ? r.json() : null)),
+        fetch(withAppBasePath(`/api/incidents/${incident.id}/estimation`)).then((r) => (r.ok ? r.json() : null)),
+        fetch(withAppBasePath(`/api/incidents/${incident.id}/progress`)).then((r) => (r.ok ? r.json() : null)),
+        fetch(withAppBasePath(`/api/incidents/${incident.id}/completion`)).then((r) => (r.ok ? r.json() : null)),
       ]);
 
       if (meRes) setIdentity(meRes.user || meRes);
@@ -404,7 +405,7 @@ export function MaintenanceTrackingModal({
             <div className="flex items-center gap-2 shrink-0 pt-0.5 sm:pt-0">
               {incident.storeId && (
                 <a
-                  href={`/map?storeId=${encodeURIComponent(incident.storeId)}`}
+                  href={withAppBasePath(`/map?storeId=${encodeURIComponent(incident.storeId)}`)}
                   title="Lihat titik lokasi di peta"
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs transition-colors shadow-2xs focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
@@ -414,7 +415,7 @@ export function MaintenanceTrackingModal({
               )}
 
               <a
-                href={`/api/incidents/${incident.id}/export/pdf`}
+                href={withAppBasePath(`/api/incidents/${incident.id}/export/pdf`)}
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Unduh dokumen PDF laporan resmi"
@@ -897,7 +898,7 @@ export function MaintenanceTrackingModal({
                           key={idx}
                           onClick={() =>
                             setPreviewPhoto({
-                              url: photoUrl,
+                              url: withAppBasePath(photoUrl),
                               title: slotLabel,
                               source,
                               slotLabel,
@@ -912,7 +913,7 @@ export function MaintenanceTrackingModal({
                           <div className="relative aspect-4/3 rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800 mb-2">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={photoUrl}
+                              src={withAppBasePath(photoUrl)}
                               alt={slotLabel}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                             />
@@ -990,7 +991,7 @@ export function MaintenanceTrackingModal({
                     </p>
                   </div>
                   <a
-                    href={`/api/incidents/${incident.id}/export/pdf`}
+                    href={withAppBasePath(`/api/incidents/${incident.id}/export/pdf`)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="py-2 px-4 rounded-lg text-xs font-bold bg-[#1D5AA6] hover:bg-[#123B6D] text-white flex items-center justify-center gap-2 transition-colors shadow-xs shrink-0"
@@ -1019,7 +1020,7 @@ export function MaintenanceTrackingModal({
                     </div>
 
                     <a
-                      href={`/api/incidents/${incident.id}/export/initial-pdf`}
+                      href={withAppBasePath(`/api/incidents/${incident.id}/export/initial-pdf`)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="w-full py-2 px-3 rounded-lg text-xs font-bold bg-[#1D5AA6] hover:bg-[#123B6D] text-white flex items-center justify-center gap-2 transition-colors shadow-xs"
@@ -1061,7 +1062,7 @@ export function MaintenanceTrackingModal({
                     {isReportClosed ? (
                       <div className="flex items-center gap-2">
                         <a
-                          href={`/api/incidents/${incident.id}/export/final-pdf`}
+                          href={withAppBasePath(`/api/incidents/${incident.id}/export/final-pdf`)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="flex-1 py-2 px-3 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-2 transition-colors shadow-xs"
@@ -1070,7 +1071,7 @@ export function MaintenanceTrackingModal({
                           <span>Unduh PDF Final (CLOSED)</span>
                         </a>
                         <a
-                          href={`/api/incidents/${incident.id}/export/final-bundle`}
+                          href={withAppBasePath(`/api/incidents/${incident.id}/export/final-bundle`)}
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Unduh bundel semua dokumen bukti (ZIP)"
@@ -1244,7 +1245,7 @@ export function MaintenanceTrackingModal({
               <div className="flex-1 bg-black/50 p-3 flex items-center justify-center overflow-hidden min-h-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={previewPhoto.url}
+                  src={withAppBasePath(previewPhoto.url)}
                   alt={previewPhoto.title}
                   className="max-h-[60vh] w-auto max-w-full object-contain rounded-lg"
                 />

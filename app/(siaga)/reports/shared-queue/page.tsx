@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import Link from "next/link";
 import { AppDialog } from "@/components/shared/app-dialog";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface QueueItem {
   id: string;
@@ -118,7 +119,7 @@ export default function SharedQueuePage() {
 
   // Load Current User
   useEffect(() => {
-    fetch("/api/auth/me", { cache: "no-store" })
+    fetch(withAppBasePath("/api/auth/me"), { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) return null;
         const text = await res.text();
@@ -136,7 +137,7 @@ export default function SharedQueuePage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/incidents/shared-queue", { cache: "no-store" });
+      const response = await fetch(withAppBasePath("/api/incidents/shared-queue"), { cache: "no-store" });
       const text = await response.text();
       let payload: any = {};
       try {
@@ -165,7 +166,7 @@ export default function SharedQueuePage() {
     setDetails(null);
     setLoadingDetails(true);
     try {
-      const response = await fetch(`/api/incidents/${item.id}/pic`, { cache: "no-store" });
+      const response = await fetch(withAppBasePath(`/api/incidents/${item.id}/pic`), { cache: "no-store" });
       const text = await response.text();
       let payload: any = {};
       try {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Building2, CheckCircle2, FileSpreadsheet, History, Loader2, MapPin, Search, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 type Facility = {
   id: string;
@@ -40,7 +41,7 @@ export default function FacilityAdminPage() {
     if (type) params.set("type", type);
     if (mapping) params.set("mapping", mapping);
     try {
-      const response = await fetch(`/api/admin/facilities?${params}`, { cache: "no-store" });
+      const response = await fetch(withAppBasePath(`/api/admin/facilities?${params}`), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Gagal memuat fasilitas");
       setFacilities(payload.data);
@@ -57,7 +58,7 @@ export default function FacilityAdminPage() {
   }, [load]);
 
   useEffect(() => {
-    fetch("/api/branches", { cache: "no-store" })
+    fetch(withAppBasePath("/api/branches"), { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((payload) => {
         if (Array.isArray(payload?.data)) {
@@ -72,7 +73,7 @@ export default function FacilityAdminPage() {
   async function updateFacility(id: string, patch: Record<string, unknown>) {
     setSavingId(id);
     try {
-      const response = await fetch("/api/admin/facilities", {
+      const response = await fetch(withAppBasePath("/api/admin/facilities"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, ...patch }),
@@ -94,7 +95,7 @@ export default function FacilityAdminPage() {
   async function previewImport() {
     setImporting(true);
     try {
-      const response = await fetch("/api/admin/facilities/import", { cache: "no-store" });
+      const response = await fetch(withAppBasePath("/api/admin/facilities/import"), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Preview import gagal");
       setPreview(payload.data);
@@ -105,7 +106,7 @@ export default function FacilityAdminPage() {
   async function applyImport() {
     setImporting(true);
     try {
-      const response = await fetch("/api/admin/facilities/import", { method: "POST" });
+      const response = await fetch(withAppBasePath("/api/admin/facilities/import"), { method: "POST" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Import gagal");
       toast.success(`Import ${payload.data.total} fasilitas selesai`);
@@ -117,7 +118,7 @@ export default function FacilityAdminPage() {
   async function openAudit(facility: Facility) {
     setAuditFacility(facility); setAuditLoading(true); setAudit([]);
     try {
-      const response = await fetch(`/api/admin/facilities/${facility.id}/audit`, { cache: "no-store" });
+      const response = await fetch(withAppBasePath(`/api/admin/facilities/${facility.id}/audit`), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Gagal memuat audit");
       setAudit(payload.data);

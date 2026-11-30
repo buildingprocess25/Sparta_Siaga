@@ -30,6 +30,7 @@ import {
   Activity,
 } from "lucide-react";
 import { toast } from "sonner";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 export interface SystemSettingsModalProps {
   isOpen: boolean;
@@ -111,7 +112,7 @@ export function SystemSettingsModal({
   // Sync testingMode prop & check simulation availability
   useEffect(() => {
     setTestingModeActive(testingMode);
-    fetch("/api/simulation/status")
+    fetch(withAppBasePath("/api/simulation/status"))
       .then((r) => (r.ok ? r.json() : { allowed: false }))
       .then((data) => setSimulationAllowed(Boolean(data.allowed)))
       .catch(() => setSimulationAllowed(false));
@@ -141,7 +142,7 @@ export function SystemSettingsModal({
     setIsTriggeringSim(true);
     setSimResult(null);
     try {
-      const res = await fetch("/api/simulation/earthquake/trigger", {
+      const res = await fetch(withAppBasePath("/api/simulation/earthquake/trigger"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -171,7 +172,7 @@ export function SystemSettingsModal({
     setIsResettingSim(true);
     setResetResult(null);
     try {
-      const res = await fetch("/api/simulation/reset", { method: "POST" });
+      const res = await fetch(withAppBasePath("/api/simulation/reset"), { method: "POST" });
       const data = await res.json();
       if (res.ok && data.success) {
         setResetResult(data.message);
@@ -189,7 +190,7 @@ export function SystemSettingsModal({
   // Fetch testing mode status & logs
   const fetchTestingModeData = async () => {
     try {
-      const res = await fetch("/api/admin/testing-mode");
+      const res = await fetch(withAppBasePath("/api/admin/testing-mode"));
       if (res.ok) {
         const data = await res.json();
         if (data.state) {
@@ -209,7 +210,7 @@ export function SystemSettingsModal({
     if (!isAdmin) return;
     setIsLoadingEmailData(true);
     try {
-      const res = await fetch("/api/admin/email");
+      const res = await fetch(withAppBasePath("/api/admin/email"));
       if (res.ok) {
         const data = await res.json();
         setEmailConfig(data.configuration);
@@ -247,7 +248,7 @@ export function SystemSettingsModal({
     const targetState = !testingModeActive;
     setIsUpdatingTestingMode(true);
     try {
-      const res = await fetch("/api/admin/testing-mode", {
+      const res = await fetch(withAppBasePath("/api/admin/testing-mode"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -282,7 +283,7 @@ export function SystemSettingsModal({
     setTestEmailResult(null);
 
     try {
-      const res = await fetch("/api/admin/email", {
+      const res = await fetch(withAppBasePath("/api/admin/email"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ targetEmail: testEmailRecipient }),

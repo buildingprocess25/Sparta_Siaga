@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface HistoricalReportBrowserProps {
   activeRole: string;
@@ -60,7 +61,7 @@ export function HistoricalReportBrowser({ activeRole, onSelectIncident }: Histor
         ...(endDate ? { endDate } : {}),
       });
 
-      const res = await fetch(`/api/incidents/history?${params.toString()}`);
+      const res = await fetch(withAppBasePath(`/api/incidents/history?${params.toString()}`));
       const json = await res.json();
       
       if (json.data) {
@@ -91,7 +92,7 @@ export function HistoricalReportBrowser({ activeRole, onSelectIncident }: Histor
       ...(startDate ? { startDate } : {}),
       ...(endDate ? { endDate } : {}),
     });
-    window.open(`/api/incidents/export?${params.toString()}`, '_blank');
+    window.open(withAppBasePath(`/api/incidents/export?${params.toString()}`), '_blank');
   };
 
   const getStatusBadge = (status: IncidentStatus) => {

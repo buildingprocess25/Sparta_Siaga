@@ -30,6 +30,7 @@ import { Separator } from "@/components/ui/separator";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 export type FacilityDetail = {
   id: string;
@@ -137,7 +138,7 @@ export function LocationDetailPanel({
     setLoadingAho(true);
     setAhoError(null);
 
-    fetch(`/api/aho/stores/${encodeURIComponent(code)}`, {
+    fetch(withAppBasePath(`/api/aho/stores/${encodeURIComponent(code)}`), {
       signal: controller.signal,
     })
       .then(async (res) => {

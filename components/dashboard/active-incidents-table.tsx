@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface ActiveIncidentsTableProps {
   incidents: IncidentRecord[];
@@ -85,7 +86,7 @@ export function ActiveIncidentsTable({
   const handleClaim = async (incId: string) => {
     setClaimingId(incId);
     try {
-      const res = await fetch(`/api/incidents/${incId}/pic`, { method: "POST" });
+      const res = await fetch(withAppBasePath(`/api/incidents/${incId}/pic`), { method: "POST" });
       const data = await res.json();
       if (res.ok && data.claimed) {
         toast.success("Berhasil mengambil tugas. Anda telah ditugaskan sebagai PIC penanggung jawab.");

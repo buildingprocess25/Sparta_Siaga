@@ -208,7 +208,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/quick-login", {
+      const res = await fetch(withAppBasePath("/api/auth/quick-login"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -222,7 +222,7 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        window.location.href = data.redirectTo || "/";
+        window.location.href = withAppBasePath(data.redirectTo || "/");
       } else {
         setError(data.message || data.error || "Gagal masuk menggunakan Quick Login.");
       }
@@ -236,8 +236,8 @@ export default function LoginPage() {
   const handleGate = async (e: React.FormEvent) => {
     e.preventDefault(); setLoading(true); setError("");
     try {
-      const res = await fetch("/api/auth/gate-verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode }) });
-      if (res.ok) window.location.replace("/login");
+      const res = await fetch(withAppBasePath("/api/auth/gate-verify"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode }) });
+      if (res.ok) window.location.replace(withAppBasePath("/login"));
       else setError(res.status === 429 ? "Terlalu banyak percobaan. Coba lagi nanti." : "Gate gagal diverifikasi.");
     } catch { setError("Gate tidak dapat dihubungi."); }
     finally { setPasscode(""); setLoading(false); }
@@ -292,7 +292,7 @@ export default function LoginPage() {
               EKOSISTEM DUMMY
             </span>
             <div className="w-14 h-14 relative bg-white/10 rounded-xl p-2 mb-3">
-              <Image src="/brand/building_logo.png" alt="SPARTA Logo" fill className="object-contain" priority />
+              <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA Logo" fill className="object-contain" priority />
             </div>
             <h1 className="text-xl font-black text-white tracking-wider">SPARTA SIAGA</h1>
             <p className="text-blue-200 text-xs mt-1">
@@ -417,7 +417,7 @@ export default function LoginPage() {
         <div className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden">
           <div className="bg-[#123B6D] p-8 text-center flex flex-col items-center">
             <div className="w-16 h-16 relative bg-white/10 rounded-xl p-2 mb-4">
-              <Image src="/brand/building_logo.png" alt="SPARTA Logo" fill className="object-contain" priority />
+              <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA Logo" fill className="object-contain" priority />
             </div>
             <h1 className="text-2xl font-black text-white tracking-widest mb-1">SPARTA SIAGA</h1>
             <p className="text-blue-200 text-xs font-medium tracking-wider uppercase">
@@ -472,7 +472,7 @@ export default function LoginPage() {
         <div className="bg-[#123B6D] p-6 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 relative bg-white/10 rounded-xl p-2 shrink-0">
-              <Image src="/brand/building_logo.png" alt="SPARTA Logo" fill className="object-contain" priority />
+              <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA Logo" fill className="object-contain" priority />
             </div>
             <div>
               <div className="flex items-center gap-2">

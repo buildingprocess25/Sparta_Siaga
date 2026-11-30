@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Link2, Loader2, SearchX } from "lucide-react";
 import { toast } from "sonner";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 type Case = {
   id: string; incident_id: string; reason: string; details: Record<string, unknown>;
@@ -19,7 +20,7 @@ export default function ReconciliationPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch("/api/admin/reconciliation?status=OPEN", { cache: "no-store" });
+      const response = await fetch(withAppBasePath("/api/admin/reconciliation?status=OPEN"), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Gagal memuat rekonsiliasi");
       setItems(payload.data);
@@ -32,7 +33,7 @@ export default function ReconciliationPage() {
     if (!window.confirm(`Yakin ${verb} kandidat untuk laporan ${item.incident_id}?`)) return;
     setWorking(item.id);
     try {
-      const response = await fetch("/api/admin/reconciliation", {
+      const response = await fetch(withAppBasePath("/api/admin/reconciliation"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ caseId: item.id, action }),
       });

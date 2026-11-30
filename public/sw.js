@@ -1,7 +1,9 @@
 // SPARTA SIAGA Service Worker — Online-First Enterprise PWA
 // Cache Versioning: Static assets only. Sensitive API & Operational data are STRICTLY EXCLUDED.
 
+const SW_VERSION = "v3";
 const CACHE_NAME = "sparta-siaga-static-v3";
+const EXCLUDED_SUBPATHS = ["/pengujian"];
 const STATIC_ASSETS = [
   "/offline.html",
   "/manifest.json",
@@ -13,6 +15,24 @@ const STATIC_ASSETS = [
   "/icons/favicon-32x32.png",
   "/icons/favicon-16x16.png",
 ];
+
+function isExcludedSubpath(pathname) {
+  if (!pathname) return false;
+  return EXCLUDED_SUBPATHS.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+function isExcludedReferrer(referrer) {
+  if (!referrer) return false;
+  try {
+    const refUrl = new URL(referrer);
+    if (refUrl.origin !== self.location.origin) return false;
+    return isExcludedSubpath(refUrl.pathname);
+  } catch {
+    return false;
+  }
+}
 
 // Install Event: Pre-cache essential static shells and offline fallback
 self.addEventListener("install", (event) => {
@@ -45,8 +65,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   // 0. DUMMY ECOSYSTEM ISOLATION:
-  // Never intercept or cache any pages/APIs/assets under the /pengujian subpath.
-  if (url.pathname === "/pengujian" || url.pathname.startsWith("/pengujian/")) {
+  // Never intercept or cache any pages/APIs/assets under excluded dummy subpaths (/pengujian).
+  if (isExcludedSubpath(url.pathname) || isExcludedReferrer(request.referrer)) {
     return;
   }
 
@@ -169,7 +189,7 @@ self.addEventListener("push", (event) => {
         for (const client of clients) {
           try {
             const clientPath = new URL(client.url).pathname;
-            if (clientPath === "/pengujian" || clientPath.startsWith("/pengujian/")) {
+            if (isExcludedSubpath(clientPath)) {
               continue;
             }
           } catch {}
@@ -214,7 +234,7 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of clientList) {
         try {
           const clientPath = new URL(client.url).pathname;
-          if (clientPath === "/pengujian" || clientPath.startsWith("/pengujian/")) {
+          if (isExcludedSubpath(clientPath)) {
             continue;
           }
         } catch {}
@@ -230,5 +250,20 @@ self.addEventListener("notificationclick", (event) => {
       }
     })
   );
+});
+
+self.addEventListener("message", (event) => {
+  const msgType = event.data && event.data.type;
+  if (msgType === "SKIP_WAITING") {
+    self.skipWaiting();
+    return;
+  }
+  if (msgType === "SPARTA_SW_PING" && event.ports && event.ports[0]) {
+    event.ports[0].postMessage({
+      version: SW_VERSION,
+      cacheName: CACHE_NAME,
+      excludedSubpaths: EXCLUDED_SUBPATHS,
+    });
+  }
 });
 

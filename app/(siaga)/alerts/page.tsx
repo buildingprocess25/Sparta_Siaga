@@ -20,6 +20,7 @@ import {
 import { useSiaga } from "@/components/layout/siaga-context";
 import { Earthquake, DisasterFeedResponse, SourceHealth } from "@/types/disaster";
 import { getV1Coverage } from "@/lib/earthquake-v1-parameters";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -279,7 +280,7 @@ export default function AlertsPage() {
     setError(null);
 
     try {
-      const url = `/api/disasters/earthquakes${force ? "?refresh=true" : ""}`;
+      const url = withAppBasePath(`/api/disasters/earthquakes${force ? "?refresh=true" : ""}`);
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: DisasterFeedResponse = await res.json();
@@ -442,7 +443,7 @@ export default function AlertsPage() {
                 isDark={isDark}
                 onFocusMap={(e) => {
                   handleFocusDisaster(e);
-                  window.location.href = "/monitoring";
+                  window.location.href = withAppBasePath("/monitoring");
                 }}
               />
             ))}

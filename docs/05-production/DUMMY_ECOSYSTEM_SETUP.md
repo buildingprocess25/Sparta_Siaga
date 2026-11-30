@@ -221,49 +221,151 @@ Hasil audit kode runtime `app/` dan `lib/`:
 
 ---
 
-## 6. Variabel Environment Baru (Placeholder)
+## 6. Variabel Environment Dummy & Konsistensi Build/Runtime (Placeholder)
 
-| Variabel | Wajib di Production Dummy | Contoh Placeholder | Keterangan |
+| Variabel | Wajib di Production Dummy | Nilai / Contoh Placeholder | Keterangan |
 |---|---|---|---|
-| `SPARTA_ENVIRONMENT` / `APP_ENV` | Ya | `dummy` | Mengaktifkan mode runtime Ekosistem Dummy secara eksplisit (`NODE_ENV=production`). |
-| `NEXT_PUBLIC_SPARTA_ENVIRONMENT` | Ya (build/runtime) | `dummy` | Penanda mode dummy aman untuk UI/client (`EKOSISTEM DUMMY` & nonaktif PWA). |
-| `SPARTA_DUMMY_DATABASE_URL` | Ya | `postgresql://siaga_dummy_app:<STRONG_DUMMY_APP_PASSWORD>@<DB_HOST>:5432/siaga_dummy?sslmode=disable` | Koneksi PostgreSQL khusus runtime dummy dengan role non-DDL `siaga_dummy_app`. |
-| `SPARTA_DUMMY_JWT_SECRET` | Ya (>= 32 karakter) | `<RANDOM_DUMMY_JWT_SECRET_MIN_32_CHARS>` | Secret JWT & enkripsi token AES-256-GCM dummy; wajib berbeda dari `JWT_SECRET` aktual. |
-| `SPARTA_DUMMY_PRIVATE_STORAGE_ROOT` | Ya (path absolut) | `/var/lib/sparta-siaga-dummy/storage` | Direktori penyimpanan foto/dokumen dummy; dilarang tumpang tindih dengan `PRIVATE_STORAGE_ROOT`. |
-| `NEXT_PUBLIC_APP_BASE_PATH` / `SPARTA_APP_BASE_PATH` | Opsional (`/pengujian`) | `/pengujian` | Sub-path mount Next.js (`basePath`) jika disajikan di subpath domain; harus konsisten saat build & runtime. |
+| `SPARTA_ENVIRONMENT` / `APP_ENV` | Ya | `dummy` | Mengaktifkan mode runtime Ekosistem Dummy secara eksplisit (`NODE_ENV=production`). Keduanya harus konsisten. |
+| `NEXT_PUBLIC_SPARTA_ENVIRONMENT` | Ya (build & runtime) | `dummy` | Wajib sama dengan status server `dummy`; ketidakcocokan akan menggagalkan build maupun startup container. |
+| `SPARTA_APP_BASE_PATH` | Ya (build & runtime) | `/pengujian` | Sub-path mount server (`proxy.ts`, healthcheck, API redirects, cookie `path=/pengujian`). |
+| `NEXT_PUBLIC_APP_BASE_PATH` | Ya (build & runtime) | `/pengujian` | Sub-path mount klien (`next.config.mjs` `basePath`, helper `withAppBasePath`). Wajib persis sama dengan `SPARTA_APP_BASE_PATH`. |
+| `NEXT_PUBLIC_APP_URL` / `APP_BASE_URL` | Ya (build & runtime) | `https://siaga.sparta-alfamart.web.id/pengujian` | URL kanonik publik Ekosistem Dummy. |
+| `SPARTA_DUMMY_DATABASE_URL` | Ya (runtime) | `postgresql://siaga_dummy_app:<STRONG_DUMMY_APP_PASSWORD>@<INTERNAL_POSTGRES_HOST>:5432/siaga_dummy?sslmode=disable` | Koneksi PostgreSQL privat khusus runtime dummy dengan role non-DDL `siaga_dummy_app`. |
+| `SPARTA_DUMMY_JWT_SECRET` | Ya (runtime, >= 32 karakter) | `<RANDOM_DUMMY_JWT_SECRET_MIN_32_CHARS>` | Secret JWT & enkripsi token AES-256-GCM dummy; dilarang sama dengan `JWT_SECRET` aktual. |
+| `SPARTA_DUMMY_PRIVATE_STORAGE_ROOT` | Ya (runtime, path absolut) | `/app/storage-dummy` | Volume penyimpanan foto/dokumen dummy terpisah; dilarang tumpang tindih dengan `/app/storage`. |
+| `SPARTA_AUTONOMOUS_WORKER_ENABLED` | Ya (harus `false`) | `false` | Startup (`supervise-web-worker.mjs`) dan healthcheck (`health-combined.mjs`) menolak keras jika bernilai `true` pada mode dummy. |
+
+> **Validasi Fail-Closed Otomatis (`lib/runtime-env-consistency.mjs`):** `next.config.mjs`, `lib/runtime-config.ts`, `instrumentation.ts`, `scripts/supervise-web-worker.mjs`, dan `scripts/health-combined.mjs` langsung menolak startup (`exit 1`) bila `SPARTA_ENVIRONMENT`/`APP_ENV` bertentangan dengan `NEXT_PUBLIC_SPARTA_ENVIRONMENT`, bila `SPARTA_APP_BASE_PATH` berbeda atau parsial terhadap `NEXT_PUBLIC_APP_BASE_PATH`, bila actual dipaksa memakai `/pengujian`, atau bila `SPARTA_AUTONOMOUS_WORKER_ENABLED=true` pada mode dummy.
 
 ---
 
-## 7. Blocker Path `/pengujian` & Risiko PWA
+## 7. Status Subpath `/pengujian` & Isolasi PWA (Keputusan Arsitektur Final)
 
-**Status:** Kode telah mendukung `basePath: "/pengujian"`, bypass service worker pada `public/sw.js` (`v3`), dan helper `withAppBasePath()`, **NAMUN akses Production dummy di subpath `/pengujian` pada domain yang sama BELUM BOLEH DIAKTIFKAN** sebelum dua blocker berikut diselesaikan:
+**Keputusan Arsitektur Final (Fix):**
+- **Production Aktual:** `https://siaga.sparta-alfamart.web.id` (mount root `/`)
+- **Production Dummy:** `https://siaga.sparta-alfamart.web.id/pengujian` (mount subpath `/pengujian`)
+- Tidak menggunakan subdomain baru; tetap satu codebase & repository dengan dua container Docker terpisah dan dua database terpisah (`siaga` vs `siaga_dummy`).
 
-1. **Client-Side Root-Relative `fetch("/api/...")` (~101 lokasi di `app/` & `components/`):**
-   - `next.config.mjs` `basePath: "/pengujian"` otomatis mengarahkan `<Link>` dan `<Image>`, tetapi **tidak** otomatis mengubah panggilan `fetch("/api/...")` di komponen klien React (selain jalur auth/shell yang sudah dipindahkan ke `withAppBasePath`). Pada subpath `/pengujian`, `fetch("/api/incidents")` akan mengarah ke backend Production aktual `/api/incidents`, bukan `/pengujian/api/incidents`.
-2. **Isolasi Service Worker Domain Aktual (`public/sw.js` existing):**
-   - Service worker milik Production (`scope: "/"`) yang masih terpasang sebagai `v2` di browser pengguna akan tetap mencegat navigasi `/pengujian` sampai versi `public/sw.js` `v3` (dengan pengecualian `/pengujian`) aktif ter-deploy di origin utama, atau instance dummy dijalankan pada origin/subdomain terpisah (mis. `dummy-siaga.sparta-alfamart.web.id`).
-
-**Opsi Resolusi Sebelum Aktivasi Production:**
-- **Opsi A (Direkomendasikan untuk isolasi origin & PWA 100% bersih):** Jalankan container Dokploy dummy di subdomain/origin terpisah (tanpa `basePath`, `SPARTA_APP_BASE_PATH=""`) sehingga Service Worker, IndexedDB/Cache, dan 101 pemanggilan `fetch("/api/...")` terisolasi alami di level browser origin.
-- **Opsi B (Tetap di `/pengujian` domain sama):** Audit & migrasikan seluruh ~101 `fetch("/api/...")` + hardcoded root `window.location.href` di halaman operasional ke `withAppBasePath(...)`, serta deploy update `public/sw.js` `v3` ke Production terlebih dahulu.
+**Status Penyelesaian Kode Aplikasi:**
+1. **Routing Subpath `/pengujian` (Selesai di Codebase):**
+   - Seluruh pemanggilan klien `fetch("/api/...")`, `window.open`, `window.location`, tautan ekspor PDF/ZIP, preview/download dokumen milestone & readiness, foto progress/inspeksi/avatar, ikon aplikasi (`app/layout.tsx`, `lib/desktop-notification.tsx`), logo `<Image src="/brand/...">`, serta redirect `app/api/incidents/[id]/export/pdf/route.ts` telah dimigrasikan secara kontekstual memakai `withAppBasePath(...)` dari `lib/app-base-path.ts` (tanpa double-prefix `/pengujian/pengujian` dan tetap mempertahankan passthrough root `/` untuk Production actual).
+2. **Isolasi PWA & Upgrade `v2` -> `v3` (Selesai di Codebase, Memerlukan Urutan Rollout Production):**
+   - `public/sw.js` (`SW_VERSION = "v3"`, cache `sparta-siaga-static-v3`) mengecualikan `/pengujian`, `/pengujian/*`, dan request ber-referrer `/pengujian/*` pada event `fetch`, melewati tab `/pengujian` pada event `push` dan `notificationclick`, menghapus cache lama (`sparta-siaga-static-v2`) pada `activate`, serta mendukung pesan `SKIP_WAITING` dan `SPARTA_SW_PING`.
+   - `components/pwa/pwa-register.tsx` memperbarui worker actual secara agresif (`updateViaCache: "none"`, `registration.update()`, `SKIP_WAITING`), sementara `DummySwUpdateNudge` pada halaman dummy **tidak pernah** mendaftarkan atau mencabut registrasi PWA actual — hanya memicu `reg.update()` pada registrasi root jika masih ada worker lama.
+   - **Risiko Transisi Same-Origin (Prasyarat Rollout):** Karena actual dan dummy berbagi domain `siaga.sparta-alfamart.web.id`, browser pengguna yang pernah memasang PWA dengan `sw.js` `v2` lama akan tetap mencegat navigasi `/pengujian` **sampai image Production aktual yang membawa `public/sw.js` `v3` ter-deploy lebih dahulu** dan browser menerima pembaruan `v3`.
 
 ---
 
-## 8. Panduan Uji Lokal & Kebutuhan Konfigurasi Dokploy
+## 8. Panduan Deployment Dokploy, Docker, Reverse Proxy, & Jaringan Privat PostgreSQL
 
-### Pengujian Lokal Terisolasi (Mock / PostgreSQL Dummy Lokal)
-1. Jalankan seluruh suite pengujian offline (mocked, tanpa koneksi DB live):
+### A. Pemisahan Build Image & Storage Volume (Actual vs Dummy)
+
+Image Production dibangun dari [Dockerfile](../../Dockerfile) yang sama dengan argumen build terpisah (`ARG` non-rahasia). [.dockerignore](../../.dockerignore) dan `Dockerfile` memastikan `scratch/`, `*.credentials.local`, `database/dummy/` (termasuk `siaga_dummy_seed.sql`), dan `public/uploads/` **tidak pernah** masuk ke image container.
+
+1. **Container Production Actual (Mount `/`):**
+   - **Build Args:**
+     ```env
+     SPARTA_ENVIRONMENT=production
+     APP_ENV=production
+     NEXT_PUBLIC_SPARTA_ENVIRONMENT=production
+     SPARTA_APP_BASE_PATH=
+     NEXT_PUBLIC_APP_BASE_PATH=
+     NEXT_PUBLIC_APP_URL=https://siaga.sparta-alfamart.web.id
+     PRIVATE_STORAGE_ROOT=/app/storage
+     SPARTA_DUMMY_PRIVATE_STORAGE_ROOT=
+     ```
+   - **Volume Mount:** `/var/lib/sparta-siaga/storage` -> `/app/storage`
+   - **Runtime Env Utama:** `NODE_ENV=production`, `APP_ENV=production`, `SPARTA_ENVIRONMENT=production`, `NEXT_PUBLIC_SPARTA_ENVIRONMENT=production`, `DATABASE_URL=.../siaga`, `JWT_SECRET=...`, `SPARTA_INTERNAL_WORKER_SECRET=...`, `PRIVATE_STORAGE_ROOT=/app/storage`, plus VAPID/SMTP/AHO/Portal actual.
+   - **Healthcheck Otomatis:** `http://127.0.0.1:3004/api/health/live`
+
+2. **Container Production Dummy (Mount `/pengujian`):**
+   - **Build Args:**
+     ```env
+     SPARTA_ENVIRONMENT=dummy
+     APP_ENV=dummy
+     NEXT_PUBLIC_SPARTA_ENVIRONMENT=dummy
+     SPARTA_APP_BASE_PATH=/pengujian
+     NEXT_PUBLIC_APP_BASE_PATH=/pengujian
+     NEXT_PUBLIC_APP_URL=https://siaga.sparta-alfamart.web.id/pengujian
+     PRIVATE_STORAGE_ROOT=
+     SPARTA_DUMMY_PRIVATE_STORAGE_ROOT=/app/storage-dummy
+     ```
+   - **Volume Mount:** `/var/lib/sparta-siaga-dummy/storage` -> `/app/storage-dummy` (terpisah dari volume actual).
+   - **Runtime Env Wajib (Dummy Only — DILARANG memasukkan secret actual):**
+     ```env
+     NODE_ENV=production
+     PORT=3004
+     APP_ENV=dummy
+     SPARTA_ENVIRONMENT=dummy
+     NEXT_PUBLIC_SPARTA_ENVIRONMENT=dummy
+     SPARTA_APP_BASE_PATH=/pengujian
+     NEXT_PUBLIC_APP_BASE_PATH=/pengujian
+     APP_BASE_URL=https://siaga.sparta-alfamart.web.id/pengujian
+     NEXT_PUBLIC_APP_URL=https://siaga.sparta-alfamart.web.id/pengujian
+     SPARTA_DUMMY_DATABASE_URL=postgresql://siaga_dummy_app:<STRONG_DUMMY_APP_PASSWORD>@<INTERNAL_POSTGRES_HOST>:5432/siaga_dummy?sslmode=disable
+     SPARTA_DUMMY_JWT_SECRET=<RANDOM_DUMMY_JWT_SECRET_MIN_32_CHARS>
+     SPARTA_DUMMY_PRIVATE_STORAGE_ROOT=/app/storage-dummy
+     SPARTA_AUTONOMOUS_WORKER_ENABLED=false
+     SPARTA_AUTONOMOUS_WEATHER_ALERTS=false
+     ```
+   - **Dilarang Disuntikkan ke Container Dummy:** `DATABASE_URL`, `JWT_SECRET`, `SESSION_SECRET`, `SPARTA_INTERNAL_WORKER_SECRET`, `SMTP_PASS`, `VAPID_PRIVATE_KEY`, `MAINTENANCE_AHO_DATABASE_URL`, `SPARTA_PROVISIONING_SECRET`.
+   - **Healthcheck Otomatis (`scripts/health-combined.mjs`):** `http://127.0.0.1:3004/pengujian/api/health/live`
+
+### B. Konfigurasi Reverse Proxy Dokploy (Traefik — TANPA StripPrefix)
+
+Karena Next.js container Dummy dikompilasi dengan `basePath: "/pengujian"`, container mengharapkan seluruh request tetap membawa prefix `/pengujian` (mis. `/pengujian/login`, `/pengujian/api/auth/login`, `/pengujian/_next/static/...`). **Jangan menggunakan middleware `StripPrefix` pada Traefik maupun `rewrite` pemotong prefix pada Nginx.**
+
+- **Router 1 — Dummy Ecosystem (Prioritas Lebih Tinggi, mis. `priority=100`):**
+  - Rule Traefik: `Host(\`siaga.sparta-alfamart.web.id\`) && (Path(\`/pengujian\`) || PathPrefix(\`/pengujian/\`))`
+  - Service target: container `sparta-siaga-dummy` port `3004`
+  - TLS: `websecure` (Let's Encrypt / sertifikat domain existing)
+  - Middleware pemotong path: **TIDAK ADA** (teruskan path `/pengujian` utuh).
+- **Router 2 — Production Actual (Prioritas Default, mis. `priority=10`):**
+  - Rule Traefik: `Host(\`siaga.sparta-alfamart.web.id\`)`
+  - Service target: container `sparta-siaga` (actual) port `3004`
+  - TLS: `websecure`
+
+*(Jika memakai Nginx custom di depan Dokploy, gunakan `location = /pengujian` dan `location ^~ /pengujian/` dengan `proxy_pass http://<dummy_upstream>;` tanpa URI trailing slash pada `proxy_pass` agar prefix `/pengujian` tetap utuh.)*
+
+### C. Koneksi Jaringan Privat PostgreSQL Dokploy (Tanpa Ekspos Port 5432 Publik)
+
+1. **Jangan** mempublikasikan port `5432` PostgreSQL ke host publik/internet.
+2. Sambungkan service container **Dummy** ke **internal Docker network Dokploy** yang sama dengan service PostgreSQL (mis. network bridge internal tempat service PostgreSQL berada).
+3. Di `SPARTA_DUMMY_DATABASE_URL`, arahkan host ke **nama service internal PostgreSQL Dokploy** pada jaringan privat tersebut (bukan IP publik `103.127.99.241` melalui internet).
+4. Perbarui aturan `pg_hba.conf` oleh DBA agar selain `127.0.0.1/32` (`localhost`), koneksi dari **subnet Docker internal container Dummy** hanya diizinkan ke `siaga_dummy` dengan `siaga_dummy_app` dan tetap ditolak untuk `siaga`:
+   ```conf
+   # Izinkan runtime container Dummy di subnet internal Dokploy HANYA ke siaga_dummy
+   host    siaga_dummy     siaga_dummy_app         <DOKPLOY_INTERNAL_SUBNET_CIDR>    scram-sha-256
+   # Tolak akses lintas database untuk role dummy dari jaringan manapun
+   host    all             siaga_dummy_app         all                               reject
+   host    all             siaga_dummy_migrator    all                               reject
+   ```
+   Setelah perubahan, jalankan `SELECT pg_reload_conf();` dan verifikasi kembali dengan `check-dummy-isolation`.
+
+### D. Urutan Rollout Wajib & Sisa Blocker Operasional
+
+**Urutan Rollout Wajib:**
+1. Deploy update Production Actual ke Dokploy lebih dahulu agar `public/sw.js` (`v3` dengan pengecualian `/pengujian`) aktif melayani origin `https://siaga.sparta-alfamart.web.id`.
+2. Pastikan `pg_hba.conf` + jaringan Docker privat PostgreSQL untuk `siaga_dummy_app` siap.
+3. Build & jalankan container Dummy (`/pengujian`) dan aktifkan rule Traefik `/pengujian` (tanpa StripPrefix).
+4. Lakukan uji smoke langsung di browser pada tab normal & PWA terinstal: verifikasi `/` tetap terisolasi dengan actual, `/pengujian/login` berhasil memakai akun dummy, cookie `siaga_dummy_session` memiliki `path=/pengujian`, tab `/pengujian` tidak menerima push/cache SW `v3`, dan seluruh fitur CRUD/PDF/evidence berjalan pada `/pengujian/api/...`.
+
+**Sisa Blocker sebelum aktivasi publik penuh:**
+- Deployment `public/sw.js` `v3` ke Production Actual belum dieksekusi (risiko browser dengan cache SW `v2` lama sampai rollout actual dilakukan).
+- Provisioning container Dummy di Dokploy (volume `/app/storage-dummy`, runtime env & build args, aturan Traefik tanpa StripPrefix, dan aturan `pg_hba.conf` untuk subnet Docker internal container Dummy) belum dijalankan karena perubahan saat ini masih sebatas repositori `dev`.
+- Verifikasi interaktif live di browser/Dokploy (uji E2E end-to-end dengan PostgreSQL `siaga_dummy` Dokploy dan Service Worker browser nyata) perlu dilakukan saat staging/rollout Dokploy.
+- Worker monitoring gempa otomatis khusus dummy tetap dinonaktifkan (`SPARTA_AUTONOMOUS_WORKER_ENABLED=false`) hingga diputuskan pada tahap terpisah.
+
+---
+
+## 9. Panduan Uji Lokal Terisolasi (Mock / PostgreSQL Dummy Lokal)
+
+1. Jalankan seluruh suite pengujian offline (tanpa koneksi database perusahaan):
    ```bash
-   pnpm exec tsx --test tests/dummy-runtime-isolation.test.ts tests/dummy-ecosystem.test.ts tests/dev-readonly-environment.test.ts
+   pnpm exec tsx --test tests/dummy-runtime-isolation.test.ts tests/dummy-ecosystem.test.ts tests/dev-readonly-environment.test.ts tests/dummy-subpath-pwa-docker.test.ts
    node --test tests/sparta-migration-safety.test.mjs
    ```
-2. Jika ingin menguji runtime Next.js secara lokal memakai database PostgreSQL lokal terisolasi bernama `sparta_siaga_dummy_local`:
-   - Siapkan `.env` proses shell sementara (tanpa mengubah `.env.local` proyek) dengan `APP_ENV=dummy`, `SPARTA_ENVIRONMENT=dummy`, `NEXT_PUBLIC_SPARTA_ENVIRONMENT=dummy`, `SPARTA_DUMMY_DATABASE_URL=postgresql://<local_role>:<pass>@127.0.0.1:5432/sparta_siaga_dummy_local`, `SPARTA_DUMMY_JWT_SECRET=...`, `SPARTA_DUMMY_PRIVATE_STORAGE_ROOT=./storage-dummy`.
-   - Login memakai akun dari `scratch/siaga-dummy-accounts.credentials.local` (file lokal gitignored, jangan dibuka/log ke shared output).
-
-### Kebutuhan Konfigurasi Container Dokploy Dummy Berikutnya
-- Build Docker image khusus dummy (atau argumen build `NEXT_PUBLIC_SPARTA_ENVIRONMENT=dummy`, dan `NEXT_PUBLIC_APP_BASE_PATH=/pengujian` hanya jika Opsi B selesai).
-- Mount volume storage terpisah untuk `SPARTA_DUMMY_PRIVATE_STORAGE_ROOT=/var/lib/sparta-siaga-dummy/storage`.
-- Jangan sertakan `DATABASE_URL`, `JWT_SECRET`, `SMTP_PASS`, `VAPID_PRIVATE_KEY`, `MAINTENANCE_AHO_DATABASE_URL`, maupun `SPARTA_PROVISIONING_SECRET` di environment container dummy.
-- Gunakan `SPARTA_DUMMY_DATABASE_URL` dengan user `siaga_dummy_app` (non-DDL, host `127.0.0.1`/jaringan internal Dokploy sesuai `pg_hba.conf`).
-- Jangan aktifkan cron/worker otomatis apa pun pada container dummy pada tahap ini.
+2. Pengujian build ganda Next.js secara lokal (gunakan placeholder non-rahasia tanpa database live):
+   - Build actual (`NEXT_PUBLIC_SPARTA_ENVIRONMENT=production`, `SPARTA_ENVIRONMENT=production`, `NEXT_PUBLIC_APP_BASE_PATH=""`, `SPARTA_APP_BASE_PATH=""`).
+   - Build dummy (`NEXT_PUBLIC_SPARTA_ENVIRONMENT=dummy`, `SPARTA_ENVIRONMENT=dummy`, `NEXT_PUBLIC_APP_BASE_PATH=/pengujian`, `SPARTA_APP_BASE_PATH=/pengujian`).
+3. Daftar kredensial akun dummy lokal tetap tersimpan di `scratch/siaga-dummy-accounts.credentials.local` (gitignored; jangan dicetak di terminal atau log).

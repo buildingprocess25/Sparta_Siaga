@@ -17,6 +17,7 @@ import {
   Copy,
   Check,
 } from "lucide-react";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface StoreDetailSheetProps {
   store: Store | null;
@@ -47,9 +48,9 @@ export function StoreDetailSheet({ store, onClose, theme = "dark" }: StoreDetail
     setLoadingWeather(true);
 
     fetch(
-      `/api/weather?lat=${store.latitude}&lon=${store.longitude}&id=${store.id}&name=${encodeURIComponent(
+      withAppBasePath(`/api/weather?lat=${store.latitude}&lon=${store.longitude}&id=${store.id}&name=${encodeURIComponent(
         store.nama_toko
-      )}`
+      )}`)
     )
       .then((res) => {
         if (!res.ok) throw new Error("Weather fetch failed");

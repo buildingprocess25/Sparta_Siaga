@@ -44,7 +44,7 @@ export function withAppBasePath(pathname: string, basePath = getAppBasePath()): 
   if (!pathname) {
     return basePath || "/";
   }
-  if (/^https?:\/\//i.test(pathname)) {
+  if (/^(https?:\/\/|\/\/|blob:|data:|mailto:|tel:|#)/i.test(pathname)) {
     return pathname;
   }
 

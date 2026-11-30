@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isDummyEnvironmentRequested } from "./app-base-path";
 import { validateDummyDatabaseUrl } from "./dummy/dummy-db-guard";
+import { validateRuntimeEnvironmentConsistency } from "./runtime-env-consistency.mjs";
 
 export type NodeEnvironment = "development" | "test" | "production";
 export type DatabaseSslMode = "disable" | "require" | "verify-full";
@@ -446,6 +447,11 @@ export function isTestExecutionContext(): boolean {
 }
 
 export function getRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
+  try {
+    validateRuntimeEnvironmentConsistency(env);
+  } catch (err) {
+    throw new RuntimeConfigError(err instanceof Error ? err.message : String(err));
+  }
   const nodeEnv = getNodeEnvironment(env.NODE_ENV);
   const isDummy = isDummyEnvironmentRequested(env);
 

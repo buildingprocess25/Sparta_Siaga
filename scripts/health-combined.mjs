@@ -1,12 +1,24 @@
 import { readFileSync } from 'node:fs';
+import { validateRuntimeEnvironmentConsistency } from '../lib/runtime-env-consistency.mjs';
 
 async function main() {
+  const envSummary = validateRuntimeEnvironmentConsistency(process.env);
+
   const port = Number(process.env.PORT || 3004);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
-  const response = await fetch(`http://127.0.0.1:${port}/api/health/live`, {
+
+  const livePath = `${envSummary.appBasePath}/api/health/live`;
+  const response = await fetch(`http://127.0.0.1:${port}${livePath}`, {
     signal: AbortSignal.timeout(3000),
   });
-  if (!response.ok) throw new Error(`Web health returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`Web health returned HTTP ${response.status} (${livePath})`);
+
+  if (envSummary.isDummy) {
+    if (process.env.SPARTA_AUTONOMOUS_WORKER_ENABLED === 'true') {
+      throw new Error('Autonomous worker must stay disabled in dummy environment');
+    }
+    return;
+  }
 
   if (process.env.SPARTA_AUTONOMOUS_WORKER_ENABLED !== 'true') return;
 

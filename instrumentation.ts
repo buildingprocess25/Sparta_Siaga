@@ -5,6 +5,8 @@ export async function register() {
     }
 
     if (process.env.NODE_ENV === 'production') {
+      const { validateRuntimeEnvironmentConsistency } = await import('./lib/runtime-env-consistency.mjs');
+      validateRuntimeEnvironmentConsistency(process.env);
       const { isDummyEnvironment, isDummyEnvironmentRequested } = await import('./lib/environment-policy');
       if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
         const { validateDummyRuntimeConfig } = await import('./lib/runtime-config');

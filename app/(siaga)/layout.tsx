@@ -34,6 +34,7 @@ import {
   hasUserDismissedPermissionPrompt,
   requestDesktopNotificationPermission,
 } from "@/lib/desktop-notification";
+import { isDummyClientMode, withAppBasePath } from "@/lib/app-base-path";
 
 export default function SiagaLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -100,7 +101,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
 
     const executeCheck = async () => {
       try {
-        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        const res = await fetch(withAppBasePath("/api/auth/me"), { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           const user = data.user || data;
@@ -119,7 +120,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
             return;
           }
 
-          const refreshRes = await fetch("/api/auth/refresh", { 
+          const refreshRes = await fetch(withAppBasePath("/api/auth/refresh"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             cache: "no-store",
@@ -156,7 +157,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
 
     // Proactive background session renewal every 10 minutes (before 15-minute access token expiry)
     const sessionRenewInterval = setInterval(() => {
-      fetch("/api/auth/refresh", { method: "POST" })
+      fetch(withAppBasePath("/api/auth/refresh"), { method: "POST" })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.user) {
@@ -185,7 +186,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleVisibilityChange);
 
-    fetch("/api/auth/env-status", { cache: "no-store" })
+    fetch(withAppBasePath("/api/auth/env-status"), { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((envData) => {
         if (envData?.isReadOnlyMode === true) {
@@ -194,7 +195,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
       })
       .catch(() => {});
 
-    fetch("/api/incidents")
+    fetch(withAppBasePath("/api/incidents"))
       .then((res) => res.json())
       .then((json) => {
         if (json.data) setIncidents(json.data);
@@ -209,7 +210,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
   }, [checkAndRenewSession]);
 
   const refreshIncidents = useCallback(async () => {
-    const response = await fetch("/api/incidents", { cache: "no-store" });
+    const response = await fetch(withAppBasePath("/api/incidents"), { cache: "no-store" });
     if (!response.ok) throw new Error("Gagal memuat ulang laporan.");
     const json = await response.json();
     if (Array.isArray(json.data)) setIncidents(json.data);
@@ -224,14 +225,14 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
       try {
         if (!currentIds.has(inc.id)) {
           // New incident → POST
-          await fetch("/api/incidents", {
+          await fetch(withAppBasePath("/api/incidents"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(inc),
           });
         } else {
           // Existing → PATCH
-          await fetch(`/api/incidents/${inc.id}`, {
+          await fetch(withAppBasePath(`/api/incidents/${inc.id}`), {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(inc),
@@ -329,10 +330,10 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
 
     try {
       const [storesRes, disastersRes, radarRes, floodsRes] = await Promise.all([
-        fetch(`/api/stores${isRefresh ? "?refresh=true" : ""}`),
-        fetch(`/api/disasters/earthquakes${isRefresh ? "?refresh=true" : ""}`),
-        fetch(`/api/weather/radar`),
-        fetch(`/api/disasters/floods`),
+        fetch(withAppBasePath(`/api/stores${isRefresh ? "?refresh=true" : ""}`)),
+        fetch(withAppBasePath(`/api/disasters/earthquakes${isRefresh ? "?refresh=true" : ""}`)),
+        fetch(withAppBasePath(`/api/weather/radar`)),
+        fetch(withAppBasePath(`/api/disasters/floods`)),
       ]);
 
       const storesJson = await storesRes.json();
@@ -526,7 +527,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
     // 1. Notification State & Earthquake Feed (60 seconds)
     const fetchFastFeeds = async () => {
       try {
-        const logsRes = await fetch("/api/notifications/logs?limit=100");
+        const logsRes = await fetch(withAppBasePath("/api/notifications/logs?limit=100"));
         if (logsRes.ok) {
           const logsJson = await logsRes.json();
           const nowMs = Date.now();
@@ -580,7 +581,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
           hasLoadedNotificationFeedRef.current = true;
         }
 
-        const disastersRes = await fetch("/api/disasters/earthquakes?refresh=true");
+        const disastersRes = await fetch(withAppBasePath("/api/disasters/earthquakes?refresh=true"));
         if (disastersRes.ok) {
            const disastersJson = await disastersRes.json();
            setDisasterData(prev => prev ? ({
@@ -596,7 +597,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
     // 2. Flood & Field Reports (3 minutes = 180s)
     const fetchFloodFeeds = async () => {
       try {
-        const floodsRes = await fetch("/api/disasters/floods");
+        const floodsRes = await fetch(withAppBasePath("/api/disasters/floods"));
         if (floodsRes.ok) {
            const floodsJson = await floodsRes.json();
            setDisasterData(prev => {
@@ -612,7 +613,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
     // 3. Radar Metadata (5 minutes = 300s)
     const fetchRadarFeeds = async () => {
       try {
-        const radarRes = await fetch("/api/weather/radar");
+        const radarRes = await fetch(withAppBasePath("/api/weather/radar"));
         if (radarRes.ok) {
           const radarJson = await radarRes.json();
           setRadarData(radarJson);
@@ -670,7 +671,8 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
       }
     };
 
-    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    const swMessagingEnabled = !isDummyClientMode();
+    if (swMessagingEnabled && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", handleSwMessage);
     }
 
@@ -681,7 +683,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
       clearInterval(fastInterval);
       clearInterval(floodInterval);
       clearInterval(radarInterval);
-      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      if (swMessagingEnabled && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", handleSwMessage);
       }
     };
@@ -753,7 +755,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
       try {
         const queryTerm = loc.nama_toko || (loc.cabang ? `DC ${loc.cabang}` : "");
         if (queryTerm) {
-          const res = await fetch(`/api/stores/search?q=${encodeURIComponent(queryTerm)}&type=${loc.isFacility ? "dc" : "all"}`);
+          const res = await fetch(withAppBasePath(`/api/stores/search?q=${encodeURIComponent(queryTerm)}&type=${loc.isFacility ? "dc" : "all"}`));
           if (res.ok) {
             const data = await res.json();
             const found = (data.stores || data.data || [])[0];
@@ -821,7 +823,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
     _report?: Partial<DamageReport>
   ) => {
     try {
-      const response = await fetch(`/api/incidents/${encodeURIComponent(incidentId)}`, {
+      const response = await fetch(withAppBasePath(`/api/incidents/${encodeURIComponent(incidentId)}`), {
         cache: "no-store",
       });
       if (!response.ok) {

@@ -3,13 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { Mail, MessageCircle, AlertCircle, Clock, CheckCircle2 } from "lucide-react";
 import { DistributionRecord } from "@/lib/distribution-service";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 export function DistributionStatusViewer({ reportId }: { reportId: string }) {
   const [logs, setLogs] = useState<DistributionRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`/api/incidents/${reportId}/distributions`)
+    fetch(withAppBasePath(`/api/incidents/${reportId}/distributions`))
       .then(res => res.json())
       .then(data => {
         if (data.data) setLogs(data.data);

@@ -1,5 +1,14 @@
 import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
+import { validateRuntimeEnvironmentConsistency } from '../lib/runtime-env-consistency.mjs';
+
+let envSummary;
+try {
+  envSummary = validateRuntimeEnvironmentConsistency(process.env);
+} catch (err) {
+  console.error('[SPARTA SUPERVISOR] FATAL: Konfigurasi environment tidak konsisten:', err.message);
+  process.exit(1);
+}
 
 // Keep web and worker isolated as processes, but managed by a single Dokploy application.
 const workerEnabled = process.env.SPARTA_AUTONOMOUS_WORKER_ENABLED === 'true';
@@ -54,7 +63,15 @@ function shutdown(exitCode = 0) {
 process.once('SIGINT', () => shutdown(0));
 process.once('SIGTERM', () => shutdown(0));
 
-if (workerEnabled) {
+if (envSummary.isDummy) {
+  if (workerEnabled) {
+    console.error('[SPARTA SUPERVISOR] FATAL: Ekosistem Dummy melarang SPARTA_AUTONOMOUS_WORKER_ENABLED=true.');
+    process.exit(1);
+  }
+  console.log(
+    `[SPARTA SUPERVISOR] Ekosistem Dummy aktif (basePath="${envSummary.appBasePath || '/'}"). Autonomous worker dinonaktifkan.`
+  );
+} else if (workerEnabled) {
   if (process.env.NODE_ENV !== 'production') {
     console.error('[SPARTA SUPERVISOR] Worker requires NODE_ENV=production.');
     process.exit(1);
@@ -76,13 +93,13 @@ if (workerEnabled) {
 }
 
 launch('web', ['server.js']);
-if (workerEnabled) {
+if (!envSummary.isDummy && workerEnabled) {
   launch('worker', ['node_modules/tsx/dist/cli.mjs', 'scripts/worker-daemon.ts'], {
     ...process.env,
     SPARTA_WORKER_HEARTBEAT_FILE: heartbeatPath,
     SPARTA_AUTONOMOUS_WEATHER_ALERTS: 'false',
   });
   console.log('[SPARTA SUPERVISOR] Autonomous earthquake worker enabled. Automatic weather dispatch disabled.');
-} else {
+} else if (!envSummary.isDummy) {
   console.log('[SPARTA SUPERVISOR] Worker inactive. Enable explicitly with SPARTA_AUTONOMOUS_WORKER_ENABLED=true after readiness checks.');
 }

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { IncidentRecord } from "@/types/incident";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface CloseReportModalProps {
   isOpen: boolean;
@@ -53,7 +54,7 @@ export function CloseReportModal({
     setErrorMessage(null);
 
     try {
-      const res = await fetch(`/api/incidents/${incident.id}/close`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/close`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: closingNotes.trim() }),

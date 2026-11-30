@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowLeft, CalendarDays, ClipboardList, Download, Eye, F
 import type { DisasterType, IncidentRecord, IncidentStatus } from "@/types/incident";
 import { formatReportDate, getHoAttentionReasons, getReportTarget, isFinalPdfAvailable, isReportFinalized, reportStatusLabel } from "@/lib/ho-report-monitoring";
 import { getReportSourceInfo } from "@/lib/display-formatters";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 type ReportTab = "all" | "attention";
 
@@ -26,7 +27,7 @@ function statusStyle(status: IncidentStatus): string {
 }
 
 function readOnlyPdfLink(report: IncidentRecord, kind: "initial" | "monitoring" | "final", label: string) {
-  const path = `/api/incidents/${encodeURIComponent(report.id)}/export/${kind}-pdf`;
+  const path = withAppBasePath(`/api/incidents/${encodeURIComponent(report.id)}/export/${kind}-pdf`);
   return (
     <a key={kind} href={path} download={`SPARTA_${kind}_${report.id}.pdf`}
       className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#1D5AA6] transition hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-300 dark:hover:bg-slate-700">
@@ -39,12 +40,13 @@ function ReportDetail({ incident, onClose }: { incident: IncidentRecord; onClose
   const target = getReportTarget(incident);
   const approval = incident.verification?.bmApproval;
   const photoPrefix = `/api/incidents/${encodeURIComponent(incident.id)}/inspection/evidence/`;
+  const prefixedPhotoPrefix = withAppBasePath(photoPrefix);
   const rawFieldPhotos = (incident.fieldPhotos || []).map((p) => (typeof p === "string" ? p : p.url));
   const photos = Array.from(new Set([
     ...(incident.verification?.photos || []),
     ...rawFieldPhotos,
     ...(incident.verification?.evidenceDetails?.map(p => p.photoUrl) || []),
-  ])).filter((url): url is string => typeof url === "string" && url.startsWith(photoPrefix));
+  ])).filter((url): url is string => typeof url === "string" && (url.startsWith(photoPrefix) || url.startsWith(prefixedPhotoPrefix)));
 
   return (
     <AppDialog
@@ -131,11 +133,16 @@ function ReportDetail({ incident, onClose }: { incident: IncidentRecord; onClose
             <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
               <h3 className="text-sm font-bold">Bukti Foto Pemeriksaan</h3>
               {photos.length ? <div className="mt-3 grid grid-cols-2 gap-2">
-                {photos.map((url, i) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" title="Lihat foto ukuran penuh" className="block overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
-                  {/* Private same-origin evidence endpoint, authenticated by server. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={url} alt={`Foto pemeriksaan ${i + 1}`} loading="lazy" className="h-32 w-full object-cover" />
-                </a>)}
+                {photos.map((url, i) => {
+                  const resolvedUrl = withAppBasePath(url);
+                  return (
+                    <a key={url} href={resolvedUrl} target="_blank" rel="noopener noreferrer" title="Lihat foto ukuran penuh" className="block overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                      {/* Private same-origin evidence endpoint, authenticated by server. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={resolvedUrl} alt={`Foto pemeriksaan ${i + 1}`} loading="lazy" className="h-32 w-full object-cover" />
+                    </a>
+                  );
+                })}
               </div> : <p className="mt-3 text-xs text-slate-500">Belum ada foto bukti yang tersedia.</p>}
             </section>
           </div>

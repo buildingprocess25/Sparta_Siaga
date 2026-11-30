@@ -31,6 +31,7 @@ import {
 import { RolePermissionTab } from "@/components/admin/role-permission-tab";
 import { UserOverrideTab } from "@/components/admin/user-override-tab";
 import { getRoleDisplayLabel } from "@/lib/role-catalog";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface User {
   id: string;
@@ -316,7 +317,7 @@ export default function UserManagementPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/admin/users");
+      const res = await fetch(withAppBasePath("/api/admin/users"));
       if (res.status === 403) {
         setError("Akses Ditolak: Anda tidak memiliki hak akses (Hanya System Administrator yang dapat mengelola pengguna).");
         return;
@@ -363,7 +364,7 @@ export default function UserManagementPage() {
 
     try {
       setIsSubmitting(true);
-      const res = await fetch(`/api/admin/users/${adminPasswordTarget.id}`, {
+      const res = await fetch(withAppBasePath(`/api/admin/users/${adminPasswordTarget.id}`), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

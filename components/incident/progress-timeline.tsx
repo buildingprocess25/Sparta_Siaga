@@ -15,6 +15,7 @@ import {
   Layers,
 } from "lucide-react";
 import { ProgressUpdateRecord, ProgressPhotoRecord } from "@/lib/progress-service";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface ProgressTimelineProps {
   history: ProgressUpdateRecord[];
@@ -135,7 +136,7 @@ export function ProgressTimeline({ history, loading }: ProgressTimelineProps) {
                           className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 cursor-pointer group/photo aspect-video bg-slate-950"
                         >
                           <img
-                            src={photo.watermarkedPath}
+                            src={withAppBasePath(photo.watermarkedPath)}
                             alt="Bukti Foto"
                             className="w-full h-full object-cover group-hover/photo:scale-105 transition-transform duration-200"
                           />
@@ -225,7 +226,7 @@ export function ProgressTimeline({ history, loading }: ProgressTimelineProps) {
             {/* Photo Display */}
             <div className="p-4 bg-black flex items-center justify-center overflow-auto max-h-[70vh]">
               <img
-                src={showOriginal ? selectedPhoto.originalPath : selectedPhoto.watermarkedPath}
+                src={withAppBasePath(showOriginal ? selectedPhoto.originalPath : selectedPhoto.watermarkedPath)}
                 alt="Bukti Foto Full"
                 className="max-h-[65vh] w-auto max-w-full rounded-lg object-contain shadow-lg"
               />

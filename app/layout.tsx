@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
-import { PwaRegister } from "@/components/pwa/pwa-register";
+import { PwaRegister, DummySwUpdateNudge } from "@/components/pwa/pwa-register";
 import { TooltipProvider } from "@/components/ui/tooltip"
 import "./globals.css";
 import { Inter } from "next/font/google";
 import { cn } from "@/lib/utils";
 import { isDummyEnvironment } from "@/lib/environment-policy";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 const inter = Inter({subsets:['latin'],variable:'--font-sans'});
 
@@ -26,11 +27,11 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/icons/favicon-32x32.png", sizes: "32x32", type: "image/png" },
-      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: withAppBasePath("/icons/favicon-32x32.png"), sizes: "32x32", type: "image/png" },
+      { url: withAppBasePath("/icons/icon-192x192.png"), sizes: "192x192", type: "image/png" },
     ],
     apple: [
-      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+      { url: withAppBasePath("/icons/apple-touch-icon.png"), sizes: "180x180", type: "image/png" },
     ],
   },
 };
@@ -50,7 +51,7 @@ export default function RootLayout({
     >
       <head>
         {!isDummy && (
-          <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+          <link rel="manifest" href={withAppBasePath("/manifest.webmanifest")} crossOrigin="use-credentials" />
         )}
         <link
           rel="stylesheet"
@@ -60,7 +61,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased selection:bg-red-500/20 selection:text-red-500">
-        {!isDummy && <PwaRegister />}
+        {isDummy ? <DummySwUpdateNudge /> : <PwaRegister />}
           <TooltipProvider>
             {children}
           </TooltipProvider>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { dbGetIncidentById } from "@/lib/incident-db";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -39,7 +40,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       targetEndpoint = `/api/incidents/${encodeURIComponent(id)}/export/monitoring-pdf`;
     }
 
-    return NextResponse.redirect(new URL(targetEndpoint, request.url), 307);
+    return NextResponse.redirect(new URL(withAppBasePath(targetEndpoint), request.url), 307);
   } catch (err) {
     console.error("[GET /api/incidents/:id/export/pdf]", err);
     return NextResponse.json({ error: "Gagal mengalihkan ke dokumen PDF." }, { status: 500 });

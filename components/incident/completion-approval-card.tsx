@@ -22,6 +22,7 @@ import {
   CompletionApprovalHistoryRecord,
   ApprovalRouteResolution,
 } from "@/lib/completion-approval-service";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface CompletionApprovalCardProps {
   incident: IncidentRecord;
@@ -117,7 +118,7 @@ export function CompletionApprovalCard({
     setErrorMessage(null);
 
     try {
-      let endpoint = `/api/incidents/${incident.id}/completion/${actionType}`;
+      const endpoint = withAppBasePath(`/api/incidents/${incident.id}/completion/${actionType}`);
       let body: any = {};
 
       if (actionType === "submit") {
