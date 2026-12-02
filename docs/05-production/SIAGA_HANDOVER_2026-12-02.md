@@ -89,6 +89,8 @@ PR hari ini: SIAGA #11 (rilis besar), #12 (perbaikan audit CI), #13 (perbaikan l
 - Opsional: label "Grant: Belum Diverifikasi" di Manajemen Pengguna selalu tampil (Portal tidak punya endpoint baca grant); bisa diganti menjadi status berbasis `last_provisioned_at`.
 - Beri tahu pemilik Energy: `CORS_ORIGINS` Portal kemungkinan salah ketik (`…energy…//siaga…` tanpa koma).
 
+Status DONE/BELUM seluruh to-do list dan urutan rekomendasi: [SIAGA_TODO_STATUS_2026-12-02.md](./SIAGA_TODO_STATUS_2026-12-02.md). Pengguna menahan urutan itu untuk memperbaiki UI dan fitur web terlebih dahulu.
+
 **Kandidat prioritas berikutnya (tentukan bersama pengguna):**
 1. Worker gempa dummy (master context §17), lalu provisioning container dummy `/pengujian` (DUMMY_ECOSYSTEM_SETUP.md §8): container, volume, Traefik tanpa StripPrefix, `pg_hba` subnet internal, uji browser.
 2. Perbaikan preview/download PDF (master context §18).
