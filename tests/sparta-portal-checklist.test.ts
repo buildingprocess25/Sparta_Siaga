@@ -77,6 +77,24 @@ function masterFetch(stores: unknown[] = [store]): typeof fetch {
     meta: { syncedAt: new Date(now).toISOString(), count: String(input).includes("/branches") ? 1 : stores.length } })) as typeof fetch;
 }
 
+test("SSO exchange in production fails clearly instead of calling localhost when SPARTA_API_URL is missing", async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousApiUrl = process.env.SPARTA_API_URL;
+  (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+  delete process.env.SPARTA_API_URL;
+  try {
+    const fetchFn = (async () => { assert.fail("Portal must not be called"); }) as typeof fetch;
+    const result = await exchangeSpartaLaunchToken("launch-token", { fetchFn });
+    assert.equal(result.success, false);
+    if (!result.success) {
+      assert.equal(result.errorCode, "SSO_SERVICE_UNAVAILABLE");
+      assert.equal(result.status, 503);
+    }
+  } finally {
+    (process.env as Record<string, string | undefined>).NODE_ENV = previousNodeEnv;
+    if (previousApiUrl === undefined) delete process.env.SPARTA_API_URL; else process.env.SPARTA_API_URL = previousApiUrl;
+  }
+});
 test("SSO links by stable portal ID even when email changes", () => {
   const user = existingUser();
   assert.equal(selectSpartaIdentity([user], { spartaUserId: "portal-1", email: "new@example.test" })?.id, user.id);

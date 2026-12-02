@@ -69,11 +69,18 @@ export async function exchangeSpartaLaunchToken(
     };
   }
 
-  const spartaApiUrl = (
-    options?.spartaApiUrl ||
-    process.env.SPARTA_API_URL ||
-    "http://localhost:10000"
-  ).replace(/\/+$/, "");
+  const configuredApiUrl = (options?.spartaApiUrl || process.env.SPARTA_API_URL || "").trim();
+  if (!configuredApiUrl && process.env.NODE_ENV === "production") {
+    console.error("[SSO] SPARTA_API_URL is not set; launch token exchange is unavailable.");
+    return {
+      success: false,
+      errorCode: "SSO_SERVICE_UNAVAILABLE",
+      errorMessage: "Konfigurasi SPARTA_API_URL belum diisi.",
+      status: 503,
+    };
+  }
+  // The localhost fallback is for local development against a local Portal API only.
+  const spartaApiUrl = (configuredApiUrl || "http://localhost:10000").replace(/\/+$/, "");
 
   const customFetch = options?.fetchFn || fetch;
   const timeoutMs = options?.timeoutMs || 5000;

@@ -67,8 +67,11 @@ This document details the environment specifications, secrets, system resources,
 | Variable | Description |
 | :--- | :--- |
 | `APP_BASE_URL` | Public HTTPS URL for email links and redirection |
-| `SPARTA_API_URL` | Corporate SPARTA Backend for SSO token exchange |
+| `SPARTA_API_URL` | Corporate SPARTA Backend for SSO token exchange and `/v1/master/branches`. Required in production: SSO login returns `SsoServiceUnavailable` when it is empty |
 | `SPARTA_LOGIN_URL` | Corporate SSO login portal URL |
+| `SPARTA_INTERNAL_API_KEY` | Portal internal key (`x-sparta-internal-key`). Required for provisioning when a user changes branch or a new branch user is created |
+| `SPARTA_PROVISIONING_SECRET` | HMAC secret for `POST /internal/sparta/provision`, minimum 32 characters, identical to `SPARTA_PROVISIONING_SECRET_SIAGA` on the Portal |
+| `SPARTA_LOCAL_LOGIN_TRANSITION_ENABLED` | `false` by default. Set `true` only while `source=LOCAL` accounts still need password login during the transition |
 
 ---
 
