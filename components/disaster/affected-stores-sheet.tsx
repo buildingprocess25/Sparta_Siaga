@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Store } from "@/types/store";
+import { Store, getStoreOwnershipLabel } from "@/types/store";
 import { Earthquake } from "@/types/disaster";
 import {
   X,
@@ -174,7 +174,12 @@ export function AffectedStoresSheet({
                     <div className={`text-[10px] flex items-center gap-1.5 font-medium ${isLight ? "text-slate-500" : "text-slate-400"}`}>
                       <span>{store.kode_toko}</span>
                       <span className="opacity-50">•</span>
-                      <span>Cabang {store.cabang}</span>
+                      <span>
+                        Cabang {store.cabang}
+                        {store.branch_code && store.branch_code.toUpperCase() !== store.cabang.toUpperCase()
+                          ? ` (${store.branch_code})`
+                          : ""}
+                      </span>
                     </div>
                   </div>
 
@@ -191,7 +196,7 @@ export function AffectedStoresSheet({
 
                 <div className={`pt-2 flex items-center justify-between text-[10px] border-t ${isLight ? "border-slate-100" : "border-slate-800"}`}>
                   <span className={isLight ? "text-slate-400" : "text-slate-500"}>
-                    {store.fr_type === "F" ? "Franchise" : "Reguler"}
+                    {getStoreOwnershipLabel(store.fr_type)}
                   </span>
                   
                   <span className={`font-semibold transition-transform group-hover:translate-x-1 flex items-center ${isLight ? "text-slate-400 group-hover:text-slate-700" : "text-slate-500 group-hover:text-slate-300"}`}>

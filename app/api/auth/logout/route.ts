@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { 
-  ACCESS_TOKEN_COOKIE, 
-  REFRESH_TOKEN_COOKIE, 
-  getSessionCookieOptions 
+import {
+  getAccessTokenCookieName,
+  getRefreshTokenCookieName,
+  getSessionCookieOptions,
+  readCookieFromHeader,
 } from "@/lib/session-config";
 import { getSessionUser } from "@/lib/auth";
 import { 
@@ -11,11 +12,13 @@ import {
   revokeAllUserSessions 
 } from "@/lib/session-service";
 import { dbRevokeAllUserSessions } from "@/lib/user-db";
-import { getLogoutRedirectUrl } from "@/lib/environment-policy";
+import { getLogoutRedirectUrl, isDevelopmentReadOnlyMode } from "@/lib/environment-policy";
 
 export async function POST(req: Request) {
   let allDevices = false;
   let refreshToken: string | undefined;
+  const accessCookieName = getAccessTokenCookieName();
+  const refreshCookieName = getRefreshTokenCookieName();
 
   if (req) {
     try {
@@ -30,10 +33,7 @@ export async function POST(req: Request) {
       }
 
       const cookieHeader = req.headers.get("cookie") || "";
-      const match = cookieHeader.match(/siaga_refresh=([^;]+)/);
-      if (match) {
-        refreshToken = match[1];
-      }
+      refreshToken = readCookieFromHeader(cookieHeader, refreshCookieName);
     } catch {
       // Ignored: fallback to standard single-device logout
     }
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   if (!refreshToken) {
     try {
       const cookieStore = await cookies();
-      refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
+      refreshToken = cookieStore.get(refreshCookieName)?.value;
     } catch {
       // Handled outside async storage
     }
@@ -50,11 +50,13 @@ export async function POST(req: Request) {
 
   const session = await getSessionUser(req);
 
-  // If all-devices logout requested, revoke token version and all sessions in database
+  // If all-devices logout requested, revoke token version and all sessions
   if (allDevices) {
     if (session?.id) {
       await revokeAllUserSessions(session.id);
-      await dbRevokeAllUserSessions(session.id);
+      if (!isDevelopmentReadOnlyMode()) {
+        await dbRevokeAllUserSessions(session.id);
+      }
     }
   } else if (refreshToken) {
     // Single device logout: revoke just this refresh token
@@ -71,17 +73,16 @@ export async function POST(req: Request) {
     maxAge: 0,
   };
 
-  response.cookies.set(ACCESS_TOKEN_COOKIE, "", cookieOpts);
-  response.cookies.set(REFRESH_TOKEN_COOKIE, "", cookieOpts);
+  response.cookies.set(accessCookieName, "", cookieOpts);
+  response.cookies.set(refreshCookieName, "", cookieOpts);
 
   try {
     const cookieStore = await cookies();
-    cookieStore.set(ACCESS_TOKEN_COOKIE, "", cookieOpts);
-    cookieStore.set(REFRESH_TOKEN_COOKIE, "", cookieOpts);
+    cookieStore.set(accessCookieName, "", cookieOpts);
+    cookieStore.set(refreshCookieName, "", cookieOpts);
   } catch {
     // Handled when called outside requestAsyncStorage
   }
 
   return response;
 }
-

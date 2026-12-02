@@ -22,6 +22,7 @@ import {
   WORK_READINESS_REQUIREMENTS,
   resolveWorkReadinessCategory,
 } from "@/lib/work-readiness";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface WorkReadinessCardProps {
   incident: IncidentRecord;
@@ -57,7 +58,7 @@ export function WorkReadinessCard({
     try {
       setLoading(true);
       setErrorMsg(null);
-      const res = await fetch(`/api/incidents/${incident.id}/readiness`);
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/readiness`));
       if (res.ok) {
         const json = await res.json();
         setReadinessData(json.data);
@@ -94,7 +95,7 @@ export function WorkReadinessCard({
       setErrorMsg(null);
       setSuccessMsg(null);
 
-      const res = await fetch(`/api/incidents/${incident.id}/readiness`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/readiness`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -130,7 +131,7 @@ export function WorkReadinessCard({
       formData.append("requirement_key", reqKey);
       formData.append("file", file);
 
-      const res = await fetch(`/api/incidents/${incident.id}/readiness`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/readiness`), {
         method: "POST",
         body: formData,
       });
@@ -158,7 +159,7 @@ export function WorkReadinessCard({
       setErrorMsg(null);
       setSuccessMsg(null);
 
-      const res = await fetch(`/api/incidents/${incident.id}/readiness`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/readiness`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "TRANSITION_READY" }),
@@ -336,11 +337,11 @@ export function WorkReadinessCard({
                         )}
                         {rawVal.fileUrl && (
                           <a
-                            href={
+                            href={withAppBasePath(
                               rawVal.evidenceId
                                 ? `/api/incidents/${incident.id}/readiness/evidence/${rawVal.evidenceId}`
                                 : `/api/incidents/${incident.id}/readiness/evidence/${req.key}`
-                            }
+                            )}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-blue-600 dark:text-blue-400 font-bold hover:underline inline-flex items-center gap-1"

@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isDummyEnvironmentRequested } from "./app-base-path";
+import { validateDummyDatabaseUrl } from "./dummy/dummy-db-guard";
+import { validateRuntimeEnvironmentConsistency } from "./runtime-env-consistency.mjs";
 
 export type NodeEnvironment = "development" | "test" | "production";
 export type DatabaseSslMode = "disable" | "require" | "verify-full";
@@ -51,7 +54,9 @@ export interface EmailConfig {
 export interface RuntimeConfig {
   nodeEnv: NodeEnvironment;
   databaseUrl: string;
+  dummyDatabaseUrl?: string;
   isolatedDatabaseUrl?: string;
+  productionReadOnlyDatabaseUrl?: string;
   jwtSecret: string;
   workerSecret: string;
   appUrl?: URL;
@@ -78,7 +83,9 @@ export class RuntimeConfigError extends Error {
 }
 
 const DEVELOPMENT_JWT_SECRET = "sparta-siaga-development-jwt-secret-only";
+const DEVELOPMENT_DUMMY_JWT_SECRET = "sparta-siaga-development-dummy-jwt-secret-only";
 const DEVELOPMENT_WORKER_SECRET = "sparta-siaga-development-worker-secret-only";
+const DUMMY_WORKER_DISABLED_PLACEHOLDER = "dummy-worker-disabled-placeholder-32-chars";
 
 const FORBIDDEN_PROD_SECRETS = new Set([
   "sparta-siaga-development-jwt-secret-only",
@@ -232,6 +239,36 @@ function getDatabaseSslMode(
 
 export function getJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
   const nodeEnv = getNodeEnvironment(env.NODE_ENV);
+  if (isDummyEnvironmentRequested(env)) {
+    const dummySecret =
+      env.SPARTA_DUMMY_JWT_SECRET?.trim() ||
+      (nodeEnv === "production" ? "" : DEVELOPMENT_DUMMY_JWT_SECRET);
+    if (!dummySecret || (nodeEnv === "production" && dummySecret.length < 32)) {
+      throw new RuntimeConfigError(
+        "SPARTA_DUMMY_JWT_SECRET must contain at least 32 characters in dummy production"
+      );
+    }
+    if (nodeEnv === "production") {
+      const lower = dummySecret.toLowerCase();
+      if (
+        FORBIDDEN_PROD_SECRETS.has(dummySecret) ||
+        lower.includes("development") ||
+        lower.includes("placeholder")
+      ) {
+        throw new RuntimeConfigError(
+          "SPARTA_DUMMY_JWT_SECRET cannot use development or placeholder secrets in production"
+        );
+      }
+      const actualJwtSecret = env.JWT_SECRET?.trim();
+      if (actualJwtSecret && dummySecret === actualJwtSecret) {
+        throw new RuntimeConfigError(
+          "SPARTA_DUMMY_JWT_SECRET must be distinct from actual JWT_SECRET"
+        );
+      }
+    }
+    return dummySecret;
+  }
+
   const secret = env.JWT_SECRET?.trim() || (nodeEnv === "production" ? "" : DEVELOPMENT_JWT_SECRET);
   if (!secret || (nodeEnv === "production" && secret.length < 32)) {
     throw new RuntimeConfigError("JWT_SECRET must contain at least 32 characters in production");
@@ -246,6 +283,9 @@ export function getJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 function getWorkerSecret(env: NodeJS.ProcessEnv, nodeEnv: NodeEnvironment): string {
+  if (isDummyEnvironmentRequested(env)) {
+    return DUMMY_WORKER_DISABLED_PLACEHOLDER;
+  }
   const secret = env.SPARTA_INTERNAL_WORKER_SECRET?.trim()
     || (nodeEnv === "production" ? "" : DEVELOPMENT_WORKER_SECRET);
   if (!secret || (nodeEnv === "production" && secret.length < 32)) {
@@ -268,6 +308,7 @@ export function validateVapidCredentials(
   env: NodeJS.ProcessEnv = process.env,
   nodeEnv?: NodeEnvironment
 ): void {
+  if (isDummyEnvironmentRequested(env)) return;
   const currentEnv = nodeEnv || getNodeEnvironment(env.NODE_ENV);
   if (currentEnv !== "production") return;
 
@@ -387,11 +428,18 @@ export function isTestExecutionContext(): boolean {
   if (process.env.NODE_ENV === "test" || process.env.SPARTA_TEST_MODE === "true") {
     return true;
   }
-  const cmd = (process.argv || []).join(" ").toLowerCase();
+  const allArgs = [...(process.execArgv || []), ...(process.argv || [])];
+  if (allArgs.some((arg) => arg === "--test" || arg.startsWith("--test-"))) {
+    return true;
+  }
+  const cmd = allArgs.join(" ").toLowerCase();
   return (
     cmd.includes("test-") ||
     cmd.includes("scripts\\test") ||
     cmd.includes("scripts/test") ||
+    cmd.includes("tests\\") ||
+    cmd.includes("tests/") ||
+    /\.(test|spec)\.[cm]?[jt]sx?\b/.test(cmd) ||
     cmd.includes("playwright") ||
     cmd.includes("jest") ||
     cmd.includes("vitest")
@@ -399,10 +447,109 @@ export function isTestExecutionContext(): boolean {
 }
 
 export function getRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
+  try {
+    validateRuntimeEnvironmentConsistency(env);
+  } catch (err) {
+    throw new RuntimeConfigError(err instanceof Error ? err.message : String(err));
+  }
   const nodeEnv = getNodeEnvironment(env.NODE_ENV);
+  const isDummy = isDummyEnvironmentRequested(env);
+
+  if (isDummy) {
+    const rawDummyUrl = getEnvValue(env, "SPARTA_DUMMY_DATABASE_URL", nodeEnv);
+    if (!rawDummyUrl) {
+      throw new RuntimeConfigError("Missing required environment variable: SPARTA_DUMMY_DATABASE_URL");
+    }
+
+    let dummyDatabaseUrl: string;
+    try {
+      const validated = validateDummyDatabaseUrl(rawDummyUrl, {
+        purpose: "runtime",
+        roleKind: "app",
+        allowIsolatedDev: false,
+        referenceProdDatabaseUrl: env.DATABASE_URL?.trim() || undefined,
+        envVarName: "SPARTA_DUMMY_DATABASE_URL",
+      });
+      dummyDatabaseUrl = validated.url;
+    } catch (err) {
+      throw new RuntimeConfigError(err instanceof Error ? err.message : String(err));
+    }
+
+    const dummyStorageRoot =
+      getEnvValue(env, "SPARTA_DUMMY_PRIVATE_STORAGE_ROOT", nodeEnv) ||
+      (nodeEnv === "production" ? "" : "storage-dummy");
+
+    if (!dummyStorageRoot) {
+      throw new RuntimeConfigError("SPARTA_DUMMY_PRIVATE_STORAGE_ROOT is required in dummy production");
+    }
+    if (nodeEnv === "production" && !isAbsoluteStoragePath(dummyStorageRoot)) {
+      throw new RuntimeConfigError("SPARTA_DUMMY_PRIVATE_STORAGE_ROOT must be absolute in dummy production");
+    }
+
+    const actualStorageRoot = getEnvValue(env, "PRIVATE_STORAGE_ROOT", nodeEnv);
+    if (actualStorageRoot) {
+      const resolvedDummyStorage = path.resolve(dummyStorageRoot);
+      const resolvedActualStorage = path.resolve(actualStorageRoot);
+      const rel = path.relative(resolvedActualStorage, resolvedDummyStorage);
+      if (
+        resolvedDummyStorage === resolvedActualStorage ||
+        (!rel.startsWith("..") && !path.isAbsolute(rel))
+      ) {
+        throw new RuntimeConfigError(
+          "SPARTA_DUMMY_PRIVATE_STORAGE_ROOT cannot reuse or be inside actual PRIVATE_STORAGE_ROOT"
+        );
+      }
+    }
+
+    const dbSslMode = getDatabaseSslMode(env, nodeEnv, dummyDatabaseUrl);
+    const dbSslCaBase64 = getEnvValue(env, "DATABASE_SSL_CA_BASE64", nodeEnv);
+
+    return {
+      nodeEnv,
+      databaseUrl: dummyDatabaseUrl,
+      dummyDatabaseUrl,
+      jwtSecret: getJwtSecret(env),
+      workerSecret: getWorkerSecret(env, nodeEnv),
+      appUrl: parseOptionalUrl(env, ["APP_BASE_URL", "NEXT_PUBLIC_APP_URL"], nodeEnv),
+      privateStorageRoot: dummyStorageRoot,
+      dbPoolMax: parseBoundedInteger(env, "DATABASE_POOL_MAX", 10, 1, 50, nodeEnv),
+      dbConnectionTimeoutMs: parseBoundedInteger(
+        env,
+        "DATABASE_CONNECTION_TIMEOUT_MS",
+        5_000,
+        1_000,
+        120_000,
+        nodeEnv
+      ),
+      dbIdleTimeoutMs: parseBoundedInteger(
+        env,
+        "DATABASE_IDLE_TIMEOUT_MS",
+        30_000,
+        1_000,
+        120_000,
+        nodeEnv
+      ),
+      dbSslMode,
+      dbSslCa: dbSslCaBase64
+        ? Buffer.from(dbSslCaBase64, "base64").toString("utf8")
+        : undefined,
+      externalApi: getExternalApiConfig(env),
+      mapTile: getMapTileConfig(env),
+      email: {
+        enabled: false,
+        smtpPort: 587,
+        smtpSecure: false,
+        smtpFrom: "SPARTA Siaga Dummy <dummy@dummy.siaga.internal>",
+        approvedTestRecipients: [],
+      },
+    };
+  }
+
   const rawDatabaseUrl = getEnvValue(env, "DATABASE_URL", nodeEnv);
   const rawIsolatedUrl = getEnvValue(env, "SPARTA_ISOLATED_TEST_DATABASE_URL", nodeEnv);
   const isolatedDatabaseUrl = rawIsolatedUrl ? parsePostgresUrl(rawIsolatedUrl) : undefined;
+  const rawReadOnlyUrl = getEnvValue(env, "SPARTA_PRODUCTION_READONLY_DATABASE_URL", nodeEnv);
+  const productionReadOnlyDatabaseUrl = rawReadOnlyUrl ? parsePostgresUrl(rawReadOnlyUrl) : undefined;
 
   let databaseUrl: string;
   if (rawDatabaseUrl) {
@@ -430,6 +577,7 @@ export function getRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeC
     nodeEnv,
     databaseUrl,
     isolatedDatabaseUrl,
+    productionReadOnlyDatabaseUrl,
     jwtSecret: getJwtSecret(env),
     workerSecret: getWorkerSecret(env, nodeEnv),
     appUrl: parseOptionalUrl(env, ["APP_BASE_URL", "NEXT_PUBLIC_APP_URL"], nodeEnv),
@@ -467,4 +615,13 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
   const config = getRuntimeConfig({ ...env, NODE_ENV: "production" });
   validateVapidCredentials(env, "production");
   return config;
+}
+
+export function validateDummyRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
+  const dummyEnv: NodeJS.ProcessEnv = {
+    ...env,
+    NODE_ENV: "production",
+    SPARTA_ENVIRONMENT: env.SPARTA_ENVIRONMENT?.trim() || "dummy",
+  };
+  return getRuntimeConfig(dummyEnv);
 }

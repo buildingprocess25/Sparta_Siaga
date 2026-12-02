@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { RoleType } from "@/types/incident";
 import { PwaInstallPrompt } from "@/components/pwa/pwa-install-prompt";
+import { isDummyClientMode, withAppBasePath } from "@/lib/app-base-path";
 
 export interface IncidentAppShellProps {
   activeRole: RoleType;
@@ -51,14 +52,34 @@ export function IncidentAppShell({
   children,
 }: IncidentAppShellProps) {
   const [internalTestingMode, setInternalTestingMode] = useState<boolean>(Boolean(testingModeProp));
+  const [isDummyMode, setIsDummyMode] = useState<boolean>(() => isDummyClientMode());
 
   React.useEffect(() => {
+    let active = true;
+    fetch(withAppBasePath("/api/auth/env-status"))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.isDummyMode === true) {
+          setIsDummyMode(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (isDummyMode) {
+      setInternalTestingMode(false);
+      return;
+    }
     if (typeof testingModeProp === "boolean") {
       setInternalTestingMode(testingModeProp);
       return;
     }
     const checkTestingMode = () => {
-      fetch("/api/admin/testing-mode")
+      fetch(withAppBasePath("/api/admin/testing-mode"))
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.state) {
@@ -70,9 +91,9 @@ export function IncidentAppShell({
     checkTestingMode();
     const interval = setInterval(checkTestingMode, 15000);
     return () => clearInterval(interval);
-  }, [testingModeProp]);
+  }, [testingModeProp, isDummyMode]);
 
-  const activeTestingMode = typeof testingModeProp === "boolean" ? testingModeProp : internalTestingMode;
+  const activeTestingMode = !isDummyMode && (typeof testingModeProp === "boolean" ? testingModeProp : internalTestingMode);
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -176,7 +197,7 @@ export function IncidentAppShell({
   }, [isRoleDropdownOpen]);
 
   React.useEffect(() => {
-    fetch("/api/auth/me")
+    fetch(withAppBasePath("/api/auth/me"))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data) {
@@ -273,7 +294,7 @@ export function IncidentAppShell({
 
   const handleLogout = async () => {
     try {
-      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      const res = await fetch(withAppBasePath('/api/auth/logout'), { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (data && data.redirectTo) {
         window.location.href = data.redirectTo;
@@ -282,7 +303,7 @@ export function IncidentAppShell({
     } catch (err) {
       console.error('Logout error:', err);
     }
-    window.location.href = '/login';
+    window.location.href = withAppBasePath('/login');
   };
 
   return (
@@ -303,7 +324,7 @@ export function IncidentAppShell({
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Image src="/brand/building_logo.png" alt="Logo SPARTA SIAGA" width={40} height={40} className="h-10 w-10 shrink-0 object-contain" />
+                  <Image src={withAppBasePath("/brand/building_logo.png")} alt="Logo SPARTA SIAGA" width={40} height={40} className="h-10 w-10 shrink-0 object-contain" />
                   <div className="min-w-0">
                     <span className="block text-[15px] font-bold tracking-tight text-white leading-tight">SPARTA SIAGA</span>
                     <span className="mt-0.5 block text-[10px] leading-tight text-blue-100/75 truncate">
@@ -322,13 +343,19 @@ export function IncidentAppShell({
                 </button>
               </div>
               <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
-                <Image src="/brand/alfamart_logo.png" alt="Alfamart" width={80} height={26} className="h-6 w-auto object-contain" />
-                <span className="text-[9px] font-semibold uppercase tracking-wider text-blue-100/60 bg-white/5 px-1.5 py-0.5 rounded">Internal</span>
+                <Image src={withAppBasePath("/brand/alfamart_logo.png")} alt="Alfamart" width={80} height={26} className="h-6 w-auto object-contain" />
+                {isDummyMode ? (
+                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-950 bg-[#F6C800] px-1.5 py-0.5 rounded">
+                    EKOSISTEM DUMMY
+                  </span>
+                ) : (
+                  <span className="text-[9px] font-semibold uppercase tracking-wider text-blue-100/60 bg-white/5 px-1.5 py-0.5 rounded">Internal</span>
+                )}
               </div>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-3">
-              <Image src="/brand/building_logo.png" alt="SPARTA" width={32} height={32} className="h-8 w-8 object-contain" />
+              <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA" width={32} height={32} className="h-8 w-8 object-contain" />
               <button
                 type="button"
                 onClick={() => setIsSidebarCollapsed(false)}
@@ -403,7 +430,7 @@ export function IncidentAppShell({
             <div className="flex items-center gap-2.5 min-w-0">
               {identity?.avatarUrl ? (
                 <img
-                  src={identity.avatarUrl}
+                  src={withAppBasePath(identity.avatarUrl)}
                   alt={identity.name}
                   className="w-9 h-9 rounded-full object-cover border-2 border-white/20 shrink-0"
                 />
@@ -443,7 +470,7 @@ export function IncidentAppShell({
             >
               <div className={`p-4 flex items-center gap-3 border-b ${isDark ? "border-slate-800 bg-slate-800/50" : "border-slate-100 bg-slate-50"}`}>
                 {identity?.avatarUrl ? (
-                  <img src={identity.avatarUrl} alt="Avatar" className="w-12 h-12 rounded-full object-cover border-2 border-white dark:border-slate-700 shadow-sm shrink-0" />
+                  <img src={withAppBasePath(identity.avatarUrl)} alt="Avatar" className="w-12 h-12 rounded-full object-cover border-2 border-white dark:border-slate-700 shadow-sm shrink-0" />
                 ) : (
                   <div className="w-12 h-12 rounded-full bg-[#1D5AA6] text-white flex items-center justify-center font-bold text-lg shrink-0 shadow-sm border-2 border-white dark:border-slate-700">
                     {identity?.name ? identity.name.charAt(0).toUpperCase() : "U"}
@@ -527,6 +554,27 @@ export function IncidentAppShell({
 
       {/* MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* Persistent DUMMY ECOSYSTEM Indicator Banner */}
+        {isDummyMode && (
+          <div
+            role="status"
+            aria-label="Penanda Ekosistem Dummy"
+            className="bg-[#F6C800] text-slate-950 px-3.5 py-1.5 text-xs font-bold flex items-center justify-between border-b border-amber-600 shrink-0 z-50"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-950 text-[#F6C800] text-[10px] font-black tracking-wider shrink-0">
+                EKOSISTEM DUMMY
+              </span>
+              <span className="truncate">
+                Database terisolasi (siaga_dummy) — Email, WhatsApp, Push, sinkronisasi, dan integrasi aktual dinonaktifkan.
+              </span>
+            </div>
+            <span className="hidden md:inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-900 shrink-0 ml-2">
+              MODE PENGUJIAN TERISOLASI
+            </span>
+          </div>
+        )}
+
         {/* Persistent TESTING MODE Indicator Banner */}
         {activeTestingMode && (
           <div className="bg-amber-500 text-slate-950 px-3.5 py-1.5 text-xs font-bold flex items-center justify-between border-b border-amber-600 shadow-md shrink-0 z-50">
@@ -560,7 +608,7 @@ export function IncidentAppShell({
             {/* Left: Mobile Brand Title, Desktop Breadcrumbs */}
             <div className="flex items-center gap-3 flex-1 min-w-0">              {/* Mobile Header Title */}
               <div className="lg:hidden flex items-center gap-2.5 min-w-0">
-                <Image src="/brand/building_logo.png" alt="SPARTA" width={28} height={28} className="shrink-0 object-contain" />
+                <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA" width={28} height={28} className="shrink-0 object-contain" />
                 <div className="min-w-0">
                   <h1 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate leading-tight">
                     {getPageTitle(pathname)}
@@ -773,7 +821,7 @@ export function IncidentAppShell({
             {/* Sheet Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
-                <Image src="/brand/building_logo.png" alt="SPARTA Logo" width={28} height={28} className="shrink-0" />
+                <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA Logo" width={28} height={28} className="shrink-0" />
                 <div>
                   <h3 className="font-bold text-sm text-slate-900 dark:text-white leading-tight">
                     Menu & Akses Sistem

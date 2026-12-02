@@ -17,26 +17,34 @@ anti-slop
 .idea
 .vscode
 
-# Secrets & environment files
+# Secrets, credentials & environment files
 .env*
 !.env.example
+*.credentials.local
+**/*.credentials.local
 
-# Build caches & outputs
+# Build caches, local storage & outputs
 node_modules
 .next
 coverage
 storage
+storage/**
+storage-dummy
+storage-dummy/**
 tmp
 *.log
 *.tsbuildinfo
 
-# Documentation & internal analysis
+# Documentation, scratch, dummy SQL seed bundles & internal analysis
 docs
 artifacts
 scratch
+scratch/**
 backups
 graphify-out
 .graphify*
+database/dummy
+database/dummy/**
 *.md
 !README.md
 
@@ -55,7 +63,7 @@ scripts/*
 !scripts/supervise-web-worker.mjs
 !scripts/health-combined.mjs
 
-# UAT simulation & test uploads in public directory
+# UAT simulation & actual runtime uploads in public directory
 public/simulasi-uat
-public/uploads/progress/orig_INC-TEST*
-public/uploads/progress/wm_INC-TEST*
+public/uploads
+public/uploads/**

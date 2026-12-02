@@ -27,6 +27,7 @@ import {
 } from "@/lib/desktop-notification";
 import { cleanDisplayTitle, cleanDisplayText } from "@/lib/display-formatters";
 import { IncidentDetailModal } from "./incident-detail-modal";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface NotificationCenterSheetProps {
   isOpen: boolean;
@@ -83,7 +84,7 @@ export function NotificationCenterSheet({
   const fetchLogs = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/notifications/logs?limit=100");
+      const res = await fetch(withAppBasePath("/api/notifications/logs?limit=100"));
       if (res.ok) {
         const data = await res.json();
         setLogs(data.logs || []);

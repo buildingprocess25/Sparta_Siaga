@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getDbPool } from "@/lib/db";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 import { 
   sendSinglePushNotification, 
   ensurePushSubscriptionTable,
@@ -11,6 +12,15 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        error: "Diagnostik Web Push dinonaktifkan pada Ekosistem Dummy.",
+        code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+      },
+      { status: 403 }
+    );
+  }
   try {
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {

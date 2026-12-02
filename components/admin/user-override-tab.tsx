@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { withAppBasePath } from "@/lib/app-base-path";
 import {
   Search,
   UserCheck,
@@ -47,6 +48,7 @@ interface UserSummary {
   businessRole: string | null;
   scope: "HO" | "BRANCH" | null;
   branch: string | null;
+  branchCode?: string | null;
 }
 
 export function UserOverrideTab() {
@@ -74,7 +76,7 @@ export function UserOverrideTab() {
 
   const fetchUsersList = async () => {
     try {
-      const res = await fetch("/api/admin/users");
+      const res = await fetch(withAppBasePath("/api/admin/users"));
       if (res.ok) {
         const json = await res.json();
         // Filter out System Admins (Section F: System Admin tidak menggunakan Akses Khusus)
@@ -93,7 +95,7 @@ export function UserOverrideTab() {
     setSelectedUser(u);
     setLoadingUser(true);
     try {
-      const res = await fetch(`/api/admin/permissions/users/${u.id}`);
+      const res = await fetch(withAppBasePath(`/api/admin/permissions/users/${u.id}`));
       if (!res.ok) throw new Error("Gagal mengambil data permission user");
       const json = await res.json();
       setInheritedPermissions(json.data.inheritedPermissions);
@@ -116,7 +118,7 @@ export function UserOverrideTab() {
     setRevokingId(override.id);
 
     try {
-      const res = await fetch(`/api/admin/permissions/users/${selectedUser.id}/${override.id}`, {
+      const res = await fetch(withAppBasePath(`/api/admin/permissions/users/${selectedUser.id}/${override.id}`), {
         method: "DELETE",
       });
 
@@ -141,7 +143,8 @@ export function UserOverrideTab() {
       u.name.toLowerCase().includes(q) ||
       (u.nik && u.nik.toLowerCase().includes(q)) ||
       (u.businessRole && u.businessRole.toLowerCase().includes(q)) ||
-      (u.branch && u.branch.toLowerCase().includes(q))
+      (u.branch && u.branch.toLowerCase().includes(q)) ||
+      (u.branchCode && u.branchCode.toLowerCase().includes(q))
     );
   });
 

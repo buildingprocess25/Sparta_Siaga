@@ -1,8 +1,10 @@
 // Explicit global marker tracking whether this module has been evaluated in the current Node process
 (globalThis as Record<string, unknown>).__sparta_server_daemon_module_loaded = true;
 
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { getDbPool } from './db';
+import { portalStoresEnabled } from './sparta-master-contract';
+import { SpartaIntegrationError } from './sparta-identity';
 import { fetchDisasterFeed } from './disaster-service';
 import { dbUpsertEarthquakeEvent, dbGetPendingEarthquakeEvents } from './earthquake-db';
 import { executeEarthquakeV1MmiWorkflow } from './earthquake-v1-mmi-service';
@@ -15,12 +17,18 @@ import { AffectedStoreSummary } from '@/types/notification';
 import { Store } from '@/types/store';
 import { Earthquake } from '@/types/disaster';
 import { getExternalApiConfig } from './runtime-config';
+import {
+  isDevelopmentReadOnlyMode,
+  isDummyEnvironment,
+  isDummyEnvironmentRequested,
+  isSimulationAllowed,
+} from './environment-policy';
 
 import {
-  syncStoresFromGoogleSheets,
   getLastStoreSyncHistory,
   StoreSyncHistoryRecord
 } from './google-sheets-sync';
+import { syncMasterStores } from './store-sync';
 
 export const AUTO_EARTHQUAKE_ALERT_MAX_AGE_MINUTES = parseInt(process.env.AUTO_EARTHQUAKE_ALERT_MAX_AGE_MINUTES || '60', 10);
 export const AUTO_EARTHQUAKE_BACKFILL_MAX_AGE_MINUTES = parseInt(process.env.AUTO_EARTHQUAKE_BACKFILL_MAX_AGE_MINUTES || '1440', 10);
@@ -29,6 +37,7 @@ export const MANUAL_EARTHQUAKE_MATCH_WINDOW_MINUTES = parseInt(process.env.MANUA
 export const STORE_SYNC_INTERVAL_HOURS = parseInt(process.env.STORE_SYNC_INTERVAL_HOURS || '24', 10);
 export const STORE_SYNC_INTERVAL_MS = STORE_SYNC_INTERVAL_HOURS * 60 * 60 * 1000;
 export const WORKER_DISASTER_ADVISORY_LOCK_ID = 7421840;
+export const WORKER_STORE_SYNC_ADVISORY_LOCK_ID = 7421842;
 
 export interface DisasterCycleHealth {
   lastCycleStart: string | null;
@@ -72,10 +81,22 @@ import { getOrLoadMasterStores, getBranchCentroidsFromStores, BranchCentroid } f
 // In-memory cache for branch centroids
 let cachedBranchCentroids: BranchCentroid[] | null = null;
 
+export function invalidateBranchCentroidsCache(): void {
+  cachedBranchCentroids = null;
+}
+
 async function getBranchCentroids(): Promise<BranchCentroid[]> {
   if (cachedBranchCentroids && cachedBranchCentroids.length > 0) {
     return cachedBranchCentroids;
   }
+
+  const isPortal = (() => {
+    try {
+      return portalStoresEnabled();
+    } catch {
+      return false;
+    }
+  })();
 
   try {
     const pool = getDbPool();
@@ -86,6 +107,7 @@ async function getBranchCentroids(): Promise<BranchCentroid[]> {
              COUNT(*)::int as store_count
       FROM stores
       WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+      ${isPortal ? "AND is_active = TRUE AND master_source = 'SPARTA_PORTAL'" : ""}
       GROUP BY cabang
       ORDER BY store_count DESC;
     `);
@@ -113,6 +135,14 @@ async function getBranchCentroids(): Promise<BranchCentroid[]> {
  * Autonomous evaluation cycle that runs on the server 24/7
  */
 export async function runAutonomousDisasterCycle(): Promise<void> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    console.log('[Autonomous Daemon] Blocked in Dummy Ecosystem mode.');
+    return;
+  }
+  if (isDevelopmentReadOnlyMode()) {
+    console.log('[Autonomous Daemon] Blocked in Development Read-Only mode.');
+    return;
+  }
   if (isCycleRunning || isDaemonStopped) {
     if (isCycleRunning) {
       console.log('[Autonomous Daemon] Previous cycle still running, skipping...');
@@ -185,8 +215,7 @@ export async function runAutonomousDisasterCycle(): Promise<void> {
     }
 
     // Pending decisions must reach their deadline even when the live feed stops updating.
-    const { isUatSimulationAllowed } = await import("./environment-policy");
-    const allowSimulation = isUatSimulationAllowed();
+    const allowSimulation = isSimulationAllowed();
     const pendingEarthquakes = await dbGetPendingEarthquakeEvents();
     if (stores.length && pendingEarthquakes.length) {
       const pending = await processEarthquakeAlertsAndReports(pendingEarthquakes, stores, true, true, allowSimulation);
@@ -221,24 +250,28 @@ export async function runAutonomousDisasterCycle(): Promise<void> {
 
             // Severe rain threshold: precipitation >= 20 mm/h or severe thunderstorm (code 95, 96, 99)
             if (precipitation >= 20.0 || weatherCode >= 95) {
+              const branchKey = b.branch_code || b.cabang;
               const todayStr = new Date().toISOString().slice(0, 10);
-              const floodEventId = `flood_${b.cabang.toLowerCase()}_${todayStr}`;
-              const isProcessed = await hasEventAlreadyBeenProcessed(floodEventId, 'heavy_rain', b.cabang);
-              const inCooldown = await isNotificationCooldownActive('heavy_rain', b.cabang);
+              const floodEventId = `flood_${branchKey.toLowerCase()}_${todayStr}`;
+              const isProcessed = await hasEventAlreadyBeenProcessed(floodEventId, 'heavy_rain', branchKey);
+              const inCooldown = await isNotificationCooldownActive('heavy_rain', branchKey);
 
               if (!isProcessed && !inCooldown) {
                 // Find stores in this branch
-                const branchStores = stores.filter(s => s.cabang === b.cabang).slice(0, 10).map(s => ({
-                  kode_toko: s.kode_toko,
-                  nama_toko: s.nama_toko,
-                  cabang: s.cabang,
-                  distance_km: 1.0,
-                  status: 'MONITOR' as const,
-                  alamat: s.alamat,
-                  fr_type: s.fr_type,
-                }));
+                const branchStores = stores
+                  .filter(s => (b.branch_code ? (s.branch_code === b.branch_code || s.cabang === b.cabang) : s.cabang === b.cabang))
+                  .slice(0, 10)
+                  .map(s => ({
+                    kode_toko: s.kode_toko,
+                    nama_toko: s.nama_toko,
+                    cabang: s.cabang,
+                    distance_km: 1.0,
+                    status: 'MONITOR' as const,
+                    alamat: s.alamat,
+                    fr_type: s.fr_type,
+                  }));
 
-                const ticketNumber = `FL-${b.cabang.substring(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+                const ticketNumber = `FL-${branchKey.substring(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
                 const rainTitle = `SIAGA HUJAN LEBAT - POTENSI BANJIR: Cabang ${b.cabang}`;
                 const rainMessage = `Model cuaca menunjukkan potensi curah hujan lebat (${precipitation.toFixed(1)} mm/jam) di sekitar cabang ${b.cabang}. Bersiap aktifkan SOP pencegahan genangan.`;
 
@@ -246,8 +279,8 @@ export async function runAutonomousDisasterCycle(): Promise<void> {
                   disasterId: floodEventId,
                   disasterType: 'heavy_rain',
                   channel: 'pwa_only',
-                  branch: b.cabang,
-                  recipientContact: `pwa://dc-${b.cabang.toLowerCase()}`,
+                  branch: branchKey,
+                  recipientContact: `pwa://dc-${branchKey.toLowerCase()}`,
                   title: rainTitle,
                   message: rainMessage,
                   affectedStores: branchStores,
@@ -314,9 +347,22 @@ export async function runAutonomousDisasterCycle(): Promise<void> {
 /**
  * Checks if a store sync is due based on STORE_SYNC_INTERVAL_HOURS
  */
-export async function isStoreSyncDue(): Promise<boolean> {
+export async function isStoreSyncDue(options?: { pool?: Pool }): Promise<boolean> {
   try {
-    const lastSync = await getLastStoreSyncHistory();
+    let usePortal = false;
+    try {
+      usePortal = portalStoresEnabled();
+    } catch (err) {
+      if (err instanceof SpartaIntegrationError) {
+        return false;
+      }
+      throw err;
+    }
+    const lastSync = await getLastStoreSyncHistory({
+      onlyCompleted: true,
+      source: usePortal ? "SPARTA_PORTAL" : "LEGACY",
+      pool: options?.pool,
+    });
     if (!lastSync || !lastSync.completed_at) return true;
     const elapsedMs = Date.now() - new Date(lastSync.completed_at).getTime();
     return elapsedMs >= STORE_SYNC_INTERVAL_MS;
@@ -328,25 +374,85 @@ export async function isStoreSyncDue(): Promise<boolean> {
 /**
  * Executes an autonomous background store sync cycle
  */
-export async function runAutonomousStoreSyncCycle(force: boolean = false): Promise<{
+export async function runAutonomousStoreSyncCycle(
+  force: boolean = false,
+  options?: { pool?: Pool; fetchFn?: typeof fetch }
+): Promise<{
   success: boolean;
   status: string;
   record?: StoreSyncHistoryRecord;
   error?: string;
 }> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return {
+      success: false,
+      status: "DUMMY_WORKER_DISABLED",
+      error: "Autonomous store sync is disabled in Dummy Ecosystem mode",
+    };
+  }
+  if (isDevelopmentReadOnlyMode()) {
+    return {
+      success: false,
+      status: "READ_ONLY_BLOCKED",
+      error: "Autonomous store sync is blocked in Development Read-Only mode",
+    };
+  }
   if (isStoreSyncRunning || isDaemonStopped) {
     return { success: false, status: "ALREADY_RUNNING", error: "Store sync cycle already in progress or daemon stopped" };
   }
 
-  const due = force || (await isStoreSyncDue());
+  try {
+    portalStoresEnabled();
+  } catch (err) {
+    if (err instanceof SpartaIntegrationError) {
+      return { success: false, status: "CONVERSION_DISABLED", error: err.message };
+    }
+    throw err;
+  }
+
+  const due = force || (await isStoreSyncDue({ pool: options?.pool }));
   if (!due || isDaemonStopped) {
     return { success: true, status: isDaemonStopped ? "STOPPED" : "NOT_DUE" };
+  }
+
+  const pool = options?.pool || getDbPool();
+  let lockClient: PoolClient | null = null;
+  let lockAcquired = false;
+
+  try {
+    if (typeof pool.connect === "function") {
+      lockClient = await pool.connect();
+      const lockRes = await lockClient.query<{ acquired?: boolean }>(
+        "SELECT pg_try_advisory_lock($1) AS acquired",
+        [WORKER_STORE_SYNC_ADVISORY_LOCK_ID]
+      );
+      if (lockRes.rows.length > 0 && lockRes.rows[0]?.acquired === false) {
+        lockClient.release();
+        lockClient = null;
+        return {
+          success: false,
+          status: "ALREADY_RUNNING",
+          error: "Another worker holds the store sync advisory lock",
+        };
+      }
+      lockAcquired = Boolean(lockRes.rows[0]?.acquired);
+    }
+  } catch (lockErr) {
+    console.warn("[Autonomous Store Sync] Advisory lock check warning:", lockErr);
+    if (lockClient) {
+      lockClient.release();
+      lockClient = null;
+    }
   }
 
   isStoreSyncRunning = true;
   console.log("[Autonomous Store Sync] Starting periodic store sync cycle...");
   try {
-    const record = await syncStoresFromGoogleSheets();
+    const record = await syncMasterStores({
+      pool: options?.pool,
+      fetchFn: options?.fetchFn,
+    });
+    invalidateBranchCentroidsCache();
     console.log(
       `[Autonomous Store Sync] Cycle completed with status: ${record.status} (${record.records_added} added, ${record.records_updated} updated)`
     );
@@ -356,6 +462,21 @@ export async function runAutonomousStoreSyncCycle(force: boolean = false): Promi
     return { success: false, status: "FAILED", error: err.message };
   } finally {
     isStoreSyncRunning = false;
+    if (lockClient) {
+      if (lockAcquired) {
+        try {
+          await lockClient.query("SELECT pg_advisory_unlock($1)", [WORKER_STORE_SYNC_ADVISORY_LOCK_ID]);
+        } catch (unlockErr) {
+          console.warn("[Autonomous Store Sync] Advisory unlock warning:", unlockErr);
+        }
+      }
+      try {
+        lockClient.release();
+      } catch {
+        // ignore client release error
+      }
+      lockClient = null;
+    }
   }
 }
 
@@ -368,7 +489,15 @@ export async function getStoreSyncStatus(): Promise<{
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
   sourceType: string | null;
+  activeSource: "SPARTA_PORTAL" | "LEGACY";
 }> {
+  const usePortal = (() => {
+    try {
+      return portalStoresEnabled();
+    } catch {
+      return false;
+    }
+  })();
   const lastSync = await getLastStoreSyncHistory();
   return {
     isRunning: isStoreSyncRunning,
@@ -376,6 +505,7 @@ export async function getStoreSyncStatus(): Promise<{
     lastSyncAt: lastSync?.completed_at || lastSync?.started_at || null,
     lastSyncStatus: lastSync?.status || null,
     sourceType: lastSync?.sourceType || null,
+    activeSource: usePortal ? "SPARTA_PORTAL" : "LEGACY",
   };
 }
 
@@ -384,6 +514,14 @@ export async function getStoreSyncStatus(): Promise<{
  */
 export function startServerDaemon(): void {
   if (typeof window !== "undefined") return; // Server only
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    console.warn("[Autonomous Daemon] Startup blocked in Dummy Ecosystem mode.");
+    return;
+  }
+  if (isDevelopmentReadOnlyMode()) {
+    console.warn("[Autonomous Daemon] Startup blocked in Development Read-Only mode.");
+    return;
+  }
 
   const globalScope = globalThis as any;
   if (globalScope.__sparta_daemon_started) {
@@ -393,10 +531,17 @@ export function startServerDaemon(): void {
 
   globalScope.__sparta_daemon_started = true;
   isDaemonStopped = false;
+  const storeSourceDesc = (() => {
+    try {
+      return portalStoresEnabled() ? "Portal SPARTA" : "Google Sheets / Master Toko";
+    } catch {
+      return "Master Toko (Portal terblokir sebelum konversi cabang)";
+    }
+  })();
   console.log("------------------------------------------------------------");
   console.log("🚀 [SPARTA SIAGA] 24/7 AUTONOMOUS SERVER DAEMON ACTIVATED");
   console.log("   Continuous monitoring: BMKG Quakes (60s), RainViewer & Open-Meteo");
-  console.log(`   Periodic store sync: Scheduled every ${STORE_SYNC_INTERVAL_HOURS}h (Google Sheets / Master Toko)`);
+  console.log(`   Periodic store sync: Scheduled every ${STORE_SYNC_INTERVAL_HOURS}h (${storeSourceDesc})`);
   console.log("   Auto-dispatching: Email to DC Cabang + PWA Push Notifications");
   console.log("------------------------------------------------------------");
 
@@ -468,6 +613,9 @@ export async function processEarthquakeAlertsAndReports(
   allowBackfill: boolean = false,
   allowSimulation: boolean = false
 ): Promise<{ dispatchedAlerts: number; createdReports: number }> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested() || isDevelopmentReadOnlyMode()) {
+    return { dispatchedAlerts: 0, createdReports: 0 };
+  }
   let dispatchedAlerts = 0;
   let createdReports = 0;
 
@@ -487,8 +635,7 @@ export async function processEarthquakeAlertsAndReports(
       ((eq as any).provider_event_id && /test|simul|uji|demo/i.test((eq as any).provider_event_id))
     );
 
-    const { isUatSimulationAllowed } = await import("./environment-policy");
-    const simulationAuthorized = allowSimulation && isUatSimulationAllowed();
+    const simulationAuthorized = allowSimulation && isSimulationAllowed();
 
     if ((!isOfficialProvider || isSyntheticOrTest) && !simulationAuthorized) {
       console.warn(`[Daemon Alert Guard] Ignored non-official/synthetic earthquake from production alert evaluation: ID=${eq.id}, Title="${eq.title}", Source="${source}"`);

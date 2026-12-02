@@ -27,6 +27,9 @@ import { EstimationIntegrationService } from "./estimation-service";
 import { ProgressService } from "./progress-service";
 import { checkUserPermission } from "./permission-service";
 import { formatServerTimestampWib } from "./watermark";
+import { samePortalBranch } from "./sparta-master-sync";
+import { effectiveBranchValue } from "./sparta-rollout";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
 
 export type ApprovalFlowType = "BMS" | "BES" | "BUILDING";
 
@@ -119,7 +122,7 @@ export interface ApprovalRouteResolution {
 let tablesEnsured = false;
 
 export async function ensureCompletionApprovalTables(): Promise<void> {
-  if (tablesEnsured) return;
+  if (tablesEnsured || isDevelopmentReadOnlyMode() || isDummyEnvironment()) return;
   const pool = getDbPool();
 
   await pool.query(`
@@ -216,8 +219,6 @@ export function resolveApprovalRoute(
   return { flowType: "BMS", picRole: "bms", coordinatorRole: "bmc", managerRole: "bm" };
 }
 
-const cleanBranch = (b?: string | null) => (b ? b.trim().toLowerCase() : "");
-
 export class CompletionApprovalService {
   /**
    * Mengambil atau menginisialisasi record completion approval untuk sebuah laporan.
@@ -245,7 +246,6 @@ export class CompletionApprovalService {
     const route = await EstimationIntegrationService.getRouteByReportId(reportId);
     const resolvedRoute = resolveApprovalRoute(report, route);
 
-    const id = `appr_${reportId}_${Date.now()}`;
     const initialStatus: CompletionApprovalStatus =
       report.status === "resolved" || report.status === "closed"
         ? "CLOSED"
@@ -253,6 +253,46 @@ export class CompletionApprovalService {
         ? "APPROVED_PENDING_CLOSE"
         : "WAITING_PIC_SUBMISSION";
 
+    const branchCode = effectiveBranchValue(report) || report.branch || "N/A";
+    if (isDevelopmentReadOnlyMode()) {
+      const fallbackTs = report.updatedAt || report.createdAt || new Date().toISOString();
+      return {
+        id: `ro_appr_${reportId}`,
+        reportId,
+        flowType: resolvedRoute.flowType,
+        status: initialStatus,
+        picRole: resolvedRoute.picRole,
+        picUserId: null,
+        picUserName: null,
+        submittedAt: null,
+        submissionNotes: null,
+        attachments: [],
+        coordinatorRole: resolvedRoute.coordinatorRole,
+        coordinatorUserId: null,
+        coordinatorUserName: null,
+        coordinatorApprovedAt: null,
+        coordinatorNotes: null,
+        managerRole: resolvedRoute.managerRole,
+        managerUserId: null,
+        managerUserName: null,
+        managerApprovedAt: null,
+        managerNotes: null,
+        closedAt: null,
+        closedByUserId: null,
+        closedByUserName: null,
+        closingNotes: null,
+        rejectionReason: null,
+        rejectedByRole: null,
+        rejectedByUserId: null,
+        rejectedByUserName: null,
+        rejectedAt: null,
+        branchCode,
+        createdAt: fallbackTs,
+        updatedAt: fallbackTs,
+      };
+    }
+
+    const id = `appr_${reportId}_${Date.now()}`;
     const insertRes = await pool.query(
       `INSERT INTO report_completion_approvals (
         id, report_id, flow_type, status, pic_role, coordinator_role,
@@ -267,7 +307,7 @@ export class CompletionApprovalService {
         resolvedRoute.picRole,
         resolvedRoute.coordinatorRole,
         resolvedRoute.managerRole,
-        report.branch || "N/A",
+        branchCode,
       ]
     );
 
@@ -386,6 +426,7 @@ export class CompletionApprovalService {
       systemRole?: string;
       scope?: string | null;
       branch?: string | null;
+      branchCode?: string | null;
     };
     notes?: string;
     attachments?: Array<{ url: string; originalName: string; type: string; size: number }>;
@@ -434,9 +475,7 @@ export class CompletionApprovalService {
     }
 
     // 4. Branch Scope Validation
-    const userBranch = cleanBranch(params.actor.branch);
-    const reportBranch = cleanBranch(report.branch);
-    if (!userBranch || userBranch !== reportBranch) {
+    if (!await samePortalBranch(effectiveBranchValue(params.actor), effectiveBranchValue(report))) {
       const err: any = new Error(
         `Aksi pengajuan penyelesaian hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}), bukan cabang ${report.branch?.toUpperCase() || "N/A"}.`
       );
@@ -533,6 +572,7 @@ export class CompletionApprovalService {
       systemRole?: string;
       scope?: string | null;
       branch?: string | null;
+      branchCode?: string | null;
     };
     notes?: string;
   }): Promise<CompletionApprovalRecord> {
@@ -560,17 +600,13 @@ export class CompletionApprovalService {
     }
 
     // 3. Branch Scope Check (Admin is not restricted to single branch)
-    {
-      const userBranch = cleanBranch(params.actor.branch);
-      const reportBranch = cleanBranch(report.branch);
-      if (!userBranch || userBranch !== reportBranch) {
-        const err: any = new Error(
-          `Aksi persetujuan koordinator hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}), bukan cabang ${report.branch?.toUpperCase() || "N/A"}.`
-        );
-        err.status = 403;
-        err.code = "BRANCH_SCOPE_VIOLATION";
-        throw err;
-      }
+    if (!await samePortalBranch(effectiveBranchValue(params.actor), effectiveBranchValue(report))) {
+      const err: any = new Error(
+        `Aksi persetujuan koordinator hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}), bukan cabang ${report.branch?.toUpperCase() || "N/A"}.`
+      );
+      err.status = 403;
+      err.code = "BRANCH_SCOPE_VIOLATION";
+      throw err;
     }
 
     // 4. Central Permission Resolver check (COMPLETION_APPROVE_COORDINATOR)
@@ -662,6 +698,7 @@ export class CompletionApprovalService {
       systemRole?: string;
       scope?: string | null;
       branch?: string | null;
+      branchCode?: string | null;
     };
     reason: string;
   }): Promise<CompletionApprovalRecord> {
@@ -700,16 +737,12 @@ export class CompletionApprovalService {
     }
 
     // 3. Branch Scope Check (Admin is not restricted to single branch)
-    {
-      const userBranch = cleanBranch(params.actor.branch);
-      const reportBranch = cleanBranch(report.branch);
-      if (!userBranch || userBranch !== reportBranch) {
-        const err: any = new Error(
-          `Aksi revisi koordinator hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}).`
-        );
-        err.status = 403;
-        throw err;
-      }
+    if (!await samePortalBranch(effectiveBranchValue(params.actor), effectiveBranchValue(report))) {
+      const err: any = new Error(
+        `Aksi revisi koordinator hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}).`
+      );
+      err.status = 403;
+      throw err;
     }
 
     // 4. State Check
@@ -799,6 +832,7 @@ export class CompletionApprovalService {
       systemRole?: string;
       scope?: string | null;
       branch?: string | null;
+      branchCode?: string | null;
     };
     notes?: string;
   }): Promise<IncidentRecord> {
@@ -829,17 +863,13 @@ export class CompletionApprovalService {
     }
 
     // 3. Branch Scope Isolation
-    {
-      const userBranch = cleanBranch(params.actor.branch);
-      const reportBranch = cleanBranch(report.branch);
-      if (!userBranch || userBranch !== reportBranch) {
-        const err: any = new Error(
-          `Aksi persetujuan final BnM Manajer hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}), bukan cabang ${report.branch?.toUpperCase() || "N/A"}.`
-        );
-        err.status = 403;
-        err.code = "BRANCH_SCOPE_VIOLATION";
-        throw err;
-      }
+    if (!await samePortalBranch(effectiveBranchValue(params.actor), effectiveBranchValue(report))) {
+      const err: any = new Error(
+        `Aksi persetujuan final BnM Manajer hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}), bukan cabang ${report.branch?.toUpperCase() || "N/A"}.`
+      );
+      err.status = 403;
+      err.code = "BRANCH_SCOPE_VIOLATION";
+      throw err;
     }
 
     // 4. Central Permission Resolver check (REPORT_CLOSE / REPORT_BM_APPROVAL)
@@ -999,7 +1029,7 @@ export class CompletionApprovalService {
           "REPORT_CLOSE",
           "ALLOW",
           "BRANCH",
-          lockedIncident.branch || null,
+          effectiveBranchValue(lockedIncident) || lockedIncident.branch || null,
           `Final Approval disetujui oleh ${actorLabel}. Menunggu Case Close. Catatan: ${managerNotes}`,
         ]
       );
@@ -1031,6 +1061,7 @@ export class CompletionApprovalService {
       systemRole?: string;
       scope?: string | null;
       branch?: string | null;
+      branchCode?: string | null;
     };
     notes?: string;
   }): Promise<IncidentRecord> {
@@ -1069,17 +1100,13 @@ export class CompletionApprovalService {
     }
 
     // 3. Branch Scope Isolation
-    {
-      const userBranch = cleanBranch(params.actor.branch);
-      const reportBranch = cleanBranch(report.branch);
-      if (!userBranch || userBranch !== reportBranch) {
-        const err: any = new Error(
-          `Aksi Case Close BnM Manajer hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}), bukan cabang ${report.branch?.toUpperCase() || "N/A"}.`
-        );
-        err.status = 403;
-        err.code = "BRANCH_SCOPE_VIOLATION";
-        throw err;
-      }
+    if (!await samePortalBranch(effectiveBranchValue(params.actor), effectiveBranchValue(report))) {
+      const err: any = new Error(
+        `Aksi Case Close BnM Manajer hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}), bukan cabang ${report.branch?.toUpperCase() || "N/A"}.`
+      );
+      err.status = 403;
+      err.code = "BRANCH_SCOPE_VIOLATION";
+      throw err;
     }
 
     // 4. Central Permission Resolver check (REPORT_CLOSE)
@@ -1237,7 +1264,7 @@ export class CompletionApprovalService {
           "REPORT_CLOSE",
           "ALLOW",
           "BRANCH",
-          lockedIncident.branch || null,
+          effectiveBranchValue(lockedIncident) || lockedIncident.branch || null,
           `Case Closed oleh ${actorLabel}. Catatan: ${closingNotes}`,
         ]
       );
@@ -1264,6 +1291,7 @@ export class CompletionApprovalService {
       systemRole?: string;
       scope?: string | null;
       branch?: string | null;
+      branchCode?: string | null;
     };
     reason: string;
   }): Promise<CompletionApprovalRecord> {
@@ -1298,16 +1326,12 @@ export class CompletionApprovalService {
     }
 
     // 3. Branch Scope (Admin is not restricted to single branch)
-    {
-      const userBranch = cleanBranch(params.actor.branch);
-      const reportBranch = cleanBranch(report.branch);
-      if (!userBranch || userBranch !== reportBranch) {
-        const err: any = new Error(
-          `Aksi penolakan BnM Manajer hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}).`
-        );
-        err.status = 403;
-        throw err;
-      }
+    if (!await samePortalBranch(effectiveBranchValue(params.actor), effectiveBranchValue(report))) {
+      const err: any = new Error(
+        `Aksi penolakan BnM Manajer hanya berlaku untuk cabang sendiri (${params.actor.branch || "N/A"}).`
+      );
+      err.status = 403;
+      throw err;
     }
 
     // 4. State Check

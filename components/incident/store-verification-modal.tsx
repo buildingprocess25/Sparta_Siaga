@@ -47,6 +47,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface StoreVerificationModalProps {
   incident: IncidentRecord | null;
@@ -111,8 +112,8 @@ export function StoreVerificationModal({
       setPermissionData(null);
 
       Promise.all([
-        fetch("/api/auth/me").then((res) => (res.ok ? res.json() : null)),
-        fetch(`/api/incidents/${incident.id}/permissions`).then((res) => (res.ok ? res.json() : null)),
+        fetch(withAppBasePath("/api/auth/me")).then((res) => (res.ok ? res.json() : null)),
+        fetch(withAppBasePath(`/api/incidents/${incident.id}/permissions`)).then((res) => (res.ok ? res.json() : null)),
       ])
         .then(([meData, permData]) => {
           if (meData) setIdentity(meData);
@@ -232,7 +233,7 @@ export function StoreVerificationModal({
         formData.append("photos", file);
       });
 
-      const res = await fetch(`/api/incidents/${incident.id}/confirm`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/confirm`), {
         method: "POST",
         body: formData,
       });
@@ -288,7 +289,7 @@ export function StoreVerificationModal({
     setSubmitError(null);
 
     try {
-      const res = await fetch(`/api/incidents/${incident.id}/confirm`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/confirm`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -489,12 +490,12 @@ export function StoreVerificationModal({
                     {incident.verification.photos.map((url, idx) => (
                       <a
                         key={idx}
-                        href={url}
+                        href={withAppBasePath(url)}
                         target="_blank"
                         rel="noreferrer"
                         className="group relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-video bg-slate-100 dark:bg-slate-800 flex items-center justify-center hover:opacity-90 transition-opacity"
                       >
-                        <img src={url} alt={`Bukti ${idx + 1}`} className="w-full h-full object-cover" />
+                        <img src={withAppBasePath(url)} alt={`Bukti ${idx + 1}`} className="w-full h-full object-cover" />
                         <span className="absolute bottom-1 right-1 p-1 rounded-md bg-slate-900/70 text-white opacity-0 group-hover:opacity-100 transition-opacity text-[10px]">
                           <ExternalLink className="w-3 h-3" />
                         </span>

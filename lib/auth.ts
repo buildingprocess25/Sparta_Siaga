@@ -1,22 +1,33 @@
 import { cookies } from "next/headers";
 import { UserContext } from "./report-permissions";
-import { SpartaRole } from "@/types/incident";
-import { dbGetUserById, dbUpsertUser, UserModel } from "./user-db";
+import { Scope, SpartaRole } from "@/types/incident";
+import { dbGetUserById, UserModel } from "./user-db";
 import { verifySession } from "./jwt";
-import { 
-  rotateDeviceSession 
+import {
+  GATE_TOKEN_COOKIE,
+  isDevelopmentReadOnlyMode,
+  isGateEnabled,
+  isReadOnlyLoopbackAllowed,
+  verifyGateToken,
+} from "./environment-policy";
+import { canUseSessionIdentity } from "./session-environment";
+import {
+  getReadOnlyUserTokenVersion,
+  rotateDeviceSession
 } from "./session-service";
-import { 
-  ACCESS_TOKEN_COOKIE, 
-  REFRESH_TOKEN_COOKIE, 
-  getAccessTokenCookieOptions, 
-  getRefreshTokenCookieOptions 
+import {
+  getAccessTokenCookieName,
+  getRefreshTokenCookieName,
+  getAccessTokenCookieOptions,
+  getRefreshTokenCookieOptions,
+  readCookieFromHeader,
 } from "./session-config";
 
 /**
  * Transforms a database UserModel into authenticated UserContext.
  */
 function buildUserContext(dbUser: UserModel): UserContext | null {
+  if (!canUseSessionIdentity(dbUser)) return null;
   if (dbUser.status === "INACTIVE") {
     console.warn("[Auth] User is inactive in Siaga DB:", dbUser.id);
     return null;
@@ -46,6 +57,7 @@ function buildUserContext(dbUser: UserModel): UserContext | null {
     systemRole: dbUser.systemRole,
     scope: isSystemAdmin ? null : dbUser.scope,
     branch: isSystemAdmin ? null : dbUser.branch,
+    branchCode: isSystemAdmin || process.env.SPARTA_BRANCH_MASTER_ENABLED !== "true" ? null : dbUser.branchCode,
   };
 }
 
@@ -54,47 +66,84 @@ function buildUserContext(dbUser: UserModel): UserContext | null {
  * 
  * Extracts authenticated user context from the active session.
  * Supports persistent per-device sessions with transparent Refresh Token Rotation.
- * Database is the single source of truth for authorization.
+ * In Development Read-Only mode, Quick Login sessions are verified from signed JWT + in-memory store with zero DB writes.
  */
 export async function getSessionUser(req?: Request): Promise<UserContext | null> {
   let sessionToken: string | undefined;
   let refreshToken: string | undefined;
+  let gateToken: string | undefined;
+  const accessCookieName = getAccessTokenCookieName();
+  const refreshCookieName = getRefreshTokenCookieName();
 
   if (req) {
+    if (isDevelopmentReadOnlyMode() && !isReadOnlyLoopbackAllowed(req)) {
+      return null;
+    }
     const cookieHeader = req.headers.get("cookie") || "";
-    const sessionMatch = cookieHeader.match(/siaga_session=([^;]+)/);
-    if (sessionMatch) {
-      sessionToken = sessionMatch[1];
-    }
-    const refreshMatch = cookieHeader.match(/siaga_refresh=([^;]+)/);
-    if (refreshMatch) {
-      refreshToken = refreshMatch[1];
-    }
+    sessionToken = readCookieFromHeader(cookieHeader, accessCookieName);
+    refreshToken = readCookieFromHeader(cookieHeader, refreshCookieName);
+    gateToken = readCookieFromHeader(cookieHeader, GATE_TOKEN_COOKIE);
   }
 
-  if (!sessionToken || !refreshToken) {
+  if (!sessionToken || !refreshToken || (isDevelopmentReadOnlyMode() && !gateToken)) {
     try {
       const cookieStore = await cookies();
       if (!sessionToken) {
-        sessionToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+        sessionToken = cookieStore.get(accessCookieName)?.value;
       }
       if (!refreshToken) {
-        refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
+        refreshToken = cookieStore.get(refreshCookieName)?.value;
+      }
+      if (!gateToken) {
+        gateToken = cookieStore.get(GATE_TOKEN_COOKIE)?.value;
       }
     } catch {
       // Handled when called outside Next.js requestAsyncStorage
     }
   }
 
+  if (isDevelopmentReadOnlyMode() && (!isGateEnabled() || !verifyGateToken(gateToken))) {
+    return null;
+  }
+
   // 1. First, attempt to verify short-lived access token
   if (sessionToken) {
     const payload = await verifySession(sessionToken);
     if (payload && payload.id) {
+      if (isDevelopmentReadOnlyMode()) {
+        if (!payload.devPersona) {
+          return null;
+        }
+        const minVersion = getReadOnlyUserTokenVersion(payload.id);
+        const tokenVersion = payload.v || 1;
+        if (tokenVersion < minVersion) {
+          return null;
+        }
+        const nowIso = new Date().toISOString();
+        return buildUserContext({
+          id: payload.devPersona.id,
+          nik: payload.devPersona.nik,
+          name: payload.devPersona.name,
+          email: payload.devPersona.email,
+          systemRole: payload.devPersona.systemRole,
+          businessRole: payload.devPersona.businessRole as SpartaRole | null,
+          scope: payload.devPersona.scope as Scope | null,
+          branch: payload.devPersona.branch,
+          branchCode: payload.devPersona.branchCode ?? null,
+          status: "ACTIVE",
+          source: "DEVELOPMENT",
+          ssoStatus: null,
+          tokenVersion,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
       const dbUser = await dbGetUserById(payload.id);
 
       if (dbUser && dbUser.status === "ACTIVE") {
         // Multi-device session revocation check: if user's token version was bumped, old tokens are invalidated
-        if (!dbUser.tokenVersion || !payload.v || payload.v >= dbUser.tokenVersion) {
+        if (payload.v === (dbUser.tokenVersion || 1) || (!payload.v && (dbUser.tokenVersion || 1) === 1)) {
           return buildUserContext(dbUser);
         }
         console.warn(`[Auth] User ${dbUser.id} session revoked (token version ${payload.v} < ${dbUser.tokenVersion})`);
@@ -102,7 +151,7 @@ export async function getSessionUser(req?: Request): Promise<UserContext | null>
     }
   }
 
-  // 2. If access token is missing or expired, attempt transparent renewal via persistent refresh token
+  // 2. If access token is missing or expired, attempt transparent renewal via refresh token
   if (refreshToken) {
     const userAgent = req?.headers.get("user-agent") || null;
     const ipAddress = req?.headers.get("x-forwarded-for") || null;
@@ -112,8 +161,8 @@ export async function getSessionUser(req?: Request): Promise<UserContext | null>
       // Try updating the cookies in response headers if running within Next.js async storage
       try {
         const cookieStore = await cookies();
-        cookieStore.set(ACCESS_TOKEN_COOKIE, refreshResult.accessToken, getAccessTokenCookieOptions());
-        cookieStore.set(REFRESH_TOKEN_COOKIE, refreshResult.refreshToken, getRefreshTokenCookieOptions());
+        cookieStore.set(accessCookieName, refreshResult.accessToken, getAccessTokenCookieOptions());
+        cookieStore.set(refreshCookieName, refreshResult.refreshToken, getRefreshTokenCookieOptions());
       } catch {
         // Context might be read-only (e.g. middleware or static rendering); user is still verified
       }

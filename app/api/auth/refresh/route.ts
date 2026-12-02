@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
+import { isDummyEnvironment, isGateRequired, hasVerifiedGate } from "@/lib/environment-policy";
 import { cookies } from "next/headers";
-import { 
-  ACCESS_TOKEN_COOKIE, 
-  REFRESH_TOKEN_COOKIE, 
-  getAccessTokenCookieOptions, 
+import {
+  getAccessTokenCookieName,
+  getRefreshTokenCookieName,
+  getAccessTokenCookieOptions,
   getRefreshTokenCookieOptions,
-  getSessionCookieOptions
+  getSessionCookieOptions,
+  readCookieFromHeader,
 } from "@/lib/session-config";
 import { rotateDeviceSession } from "@/lib/session-service";
 
@@ -15,20 +17,22 @@ export const dynamic = "force-dynamic";
 const inFlightRefreshes = new Map<string, Promise<any>>();
 
 export async function POST(request: Request) {
+  if (!isDummyEnvironment() && isGateRequired(request) && !hasVerifiedGate(request)) {
+    return NextResponse.json({ error: "GATE_VERIFICATION_REQUIRED" }, { status: 403 });
+  }
   try {
     let refreshToken: string | undefined;
+    const accessCookieName = getAccessTokenCookieName();
+    const refreshCookieName = getRefreshTokenCookieName();
 
     // Check request cookies
     const cookieHeader = request.headers.get("cookie") || "";
-    const match = cookieHeader.match(/siaga_refresh=([^;]+)/);
-    if (match) {
-      refreshToken = match[1];
-    }
+    refreshToken = readCookieFromHeader(cookieHeader, refreshCookieName);
 
     if (!refreshToken) {
       try {
         const cookieStore = await cookies();
-        refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
+        refreshToken = cookieStore.get(refreshCookieName)?.value;
       } catch {
         // Outside async storage
       }
@@ -77,8 +81,8 @@ export async function POST(request: Request) {
         { status: 401 }
       );
       const clearOpts = { ...getSessionCookieOptions(), maxAge: 0 };
-      response.cookies.set(ACCESS_TOKEN_COOKIE, "", clearOpts);
-      response.cookies.set(REFRESH_TOKEN_COOKIE, "", clearOpts);
+      response.cookies.set(accessCookieName, "", clearOpts);
+      response.cookies.set(refreshCookieName, "", clearOpts);
       return response;
     }
 
@@ -95,13 +99,13 @@ export async function POST(request: Request) {
       expiresAt: result.expiresAt.toISOString(),
     });
 
-    response.cookies.set(ACCESS_TOKEN_COOKIE, result.accessToken, getAccessTokenCookieOptions());
-    response.cookies.set(REFRESH_TOKEN_COOKIE, result.refreshToken, getRefreshTokenCookieOptions());
+    response.cookies.set(accessCookieName, result.accessToken, getAccessTokenCookieOptions());
+    response.cookies.set(refreshCookieName, result.refreshToken, getRefreshTokenCookieOptions());
 
     try {
       const cookieStore = await cookies();
-      cookieStore.set(ACCESS_TOKEN_COOKIE, result.accessToken, getAccessTokenCookieOptions());
-      cookieStore.set(REFRESH_TOKEN_COOKIE, result.refreshToken, getRefreshTokenCookieOptions());
+      cookieStore.set(accessCookieName, result.accessToken, getAccessTokenCookieOptions());
+      cookieStore.set(refreshCookieName, result.refreshToken, getRefreshTokenCookieOptions());
     } catch {
       // Handled when called outside request async storage
     }

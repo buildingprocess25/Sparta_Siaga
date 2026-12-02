@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { processReportLifecycles } from "@/lib/report-lifecycle-service";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 
 export async function POST(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        error: "Worker kedaluwarsa laporan dinonaktifkan pada Ekosistem Dummy.",
+        code: "DUMMY_WORKER_DISABLED",
+      },
+      { status: 403 }
+    );
+  }
   try {
     const sessionUser = await getSessionUser(request);
     

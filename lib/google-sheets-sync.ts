@@ -1,8 +1,10 @@
 import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
+import type { Pool } from "pg";
 import { getDbPool } from "./db";
 import { Store } from "@/types/store";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment, isDummyEnvironmentRequested } from "./environment-policy";
 
 export const DEFAULT_GOOGLE_SHEET_ID = "1wvweYqTkS4PA1WKXARRn-vubv7qn6lqISHiSdKSZKcg";
 export const GOOGLE_SHEET_ID = process.env.GOOGLE_SHEET_ID?.trim() || DEFAULT_GOOGLE_SHEET_ID;
@@ -13,7 +15,7 @@ export const GOOGLE_SHEET_EXPORT_URL =
 export interface StoreSyncHistoryRecord {
   id: string;
   sync_source: string;
-  sourceType?: "GOOGLE_SHEETS" | "LOCAL_MASTER";
+  sourceType?: "GOOGLE_SHEETS" | "LOCAL_MASTER" | "SPARTA_PORTAL";
   sourceLabel?: string;
   status: "COMPLETED" | "OFFLINE_SOURCE_PRESERVED" | "LOCAL_FALLBACK" | "IN_PROGRESS" | "FAILED";
   started_at: string;
@@ -214,6 +216,12 @@ function parseCSVLine(text: string): string[] {
 }
 
 export async function ensureStoreSyncTables(): Promise<void> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    throw new Error("DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED: Sinkronisasi Google Sheets dinonaktifkan pada Ekosistem Dummy.");
+  }
+  if (isDevelopmentReadOnlyMode()) {
+    throw new Error("READ_ONLY_DEV_MODE: Sinkronisasi Google Sheets diblokir pada mode Development Read-Only.");
+  }
   const pool = getDbPool();
 
   await pool.query(`
@@ -266,14 +274,28 @@ export async function ensureStoreSyncTables(): Promise<void> {
   }
 }
 
-export async function getLastStoreSyncHistory(): Promise<StoreSyncHistoryRecord | null> {
+export async function getLastStoreSyncHistory(options?: {
+  onlyCompleted?: boolean;
+  source?: "SPARTA_PORTAL" | "LEGACY";
+  pool?: Pool;
+}): Promise<StoreSyncHistoryRecord | null> {
   try {
-    await ensureStoreSyncTables();
-    const pool = getDbPool();
+    const pool = options?.pool || getDbPool();
+    const conditions: string[] = [];
+    if (options?.onlyCompleted) {
+      conditions.push("status = 'COMPLETED'");
+    }
+    if (options?.source === "SPARTA_PORTAL") {
+      conditions.push("sync_source = 'SPARTA_PORTAL'");
+    } else if (options?.source === "LEGACY") {
+      conditions.push("sync_source <> 'SPARTA_PORTAL'");
+    }
+    const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const res = await pool.query(
       `SELECT id, sync_source, status, started_at, completed_at, records_read, records_added, records_updated, records_skipped, records_failed, error_message, created_at
        FROM store_sync_history
-       ORDER BY started_at DESC
+       ${whereClause}
+       ORDER BY COALESCE(completed_at, started_at) DESC
        LIMIT 1`
     );
 
@@ -283,8 +305,8 @@ export async function getLastStoreSyncHistory(): Promise<StoreSyncHistoryRecord 
 
     const row = res.rows[0];
     const isRemote = row.sync_source === "GOOGLE_SHEET_REMOTE" || row.sync_source === "GOOGLE_SHEETS_API";
-    const sourceType: "GOOGLE_SHEETS" | "LOCAL_MASTER" = isRemote ? "GOOGLE_SHEETS" : "LOCAL_MASTER";
-    const sourceLabel = isRemote
+    const sourceType = row.sync_source === "SPARTA_PORTAL" ? "SPARTA_PORTAL" : isRemote ? "GOOGLE_SHEETS" : "LOCAL_MASTER";
+    const sourceLabel = row.sync_source === "SPARTA_PORTAL" ? "Portal SPARTA" : isRemote
       ? "Google Sheets (Sinkron)"
       : "Master Toko Lokal (Akses Google Sheets Privat Memerlukan Kredensial)";
 
@@ -304,7 +326,10 @@ export async function getLastStoreSyncHistory(): Promise<StoreSyncHistoryRecord 
       error_message: row.error_message || null,
       created_at: row.created_at ? new Date(row.created_at).toISOString() : undefined,
     };
-  } catch (err) {
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === "42P01") {
+      return null;
+    }
     console.error("[Store Sync] Failed to get last store sync history:", err);
     return null;
   }

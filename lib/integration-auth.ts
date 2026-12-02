@@ -1,5 +1,6 @@
 import { getDbPool } from "./db";
 import bcrypt from "bcryptjs";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment, isDummyEnvironmentRequested } from "./environment-policy";
 
 export interface IntegrationClientContext {
   id: string;
@@ -65,7 +66,7 @@ export const KNOWN_INTEGRATION_KEYS = new Proxy(
 let keysSeeded = false;
 
 export async function ensureIntegrationSchemaAndSeed(): Promise<void> {
-  if (keysSeeded) return;
+  if (keysSeeded || isDevelopmentReadOnlyMode() || isDummyEnvironment() || isDummyEnvironmentRequested()) return;
   const pool = getDbPool();
 
   try {
@@ -137,6 +138,13 @@ export async function authenticateIntegrationRequest(
   | { success: true; client: IntegrationClientContext }
   | { success: false; status: number; error: string }
 > {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return {
+      success: false,
+      status: 403,
+      error: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED: Integrasi SPARTA Maintenance / Engineering dinonaktifkan pada Ekosistem Dummy.",
+    };
+  }
   await ensureIntegrationSchemaAndSeed();
 
   const apiKey =

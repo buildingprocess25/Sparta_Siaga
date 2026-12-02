@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
+  isDevelopmentReadOnlyMode,
+  isDummyEnvironment,
+  isDummyEnvironmentRequested,
+  isTestBrowserEnvironment,
+} from "@/lib/environment-policy";
+import { withAppBasePath } from "@/lib/app-base-path";
+import {
   exchangeSpartaLaunchToken,
   validateSsoModuleAccess,
   matchSsoIdentityToSiagaUser,
@@ -26,6 +33,15 @@ import {
  * 6. Redirects to SIAGA dashboard
  */
 export async function GET(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.redirect(
+      new URL(withAppBasePath("/login?error=DummyModeSsoDisabled"), request.url)
+    );
+  }
+  if (isDevelopmentReadOnlyMode()) {
+    return NextResponse.redirect(new URL("/login?error=ReadOnlyDevMode", request.url));
+  }
+  if (isTestBrowserEnvironment()) return new NextResponse(null, { status: 303, headers: { Location: "/login" } });
   const requestUrl = new URL(request.url);
   const token = requestUrl.searchParams.get("token");
 

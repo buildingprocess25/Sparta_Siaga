@@ -15,6 +15,7 @@ import fs from "fs/promises";
 import path from "path";
 
 import { getPrivateStoragePaths } from "./storage-config";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "./environment-policy";
 
 export function getProgressStorageDir(): string {
   return getPrivateStoragePaths().progress;
@@ -123,6 +124,11 @@ export async function getProgressPhotoFile(
       fileSize: buffer.length,
     };
   } catch {
+    // Dalam Ekosistem Dummy, dilarang membaca fallback foto lama milik sistem aktual di public/uploads/progress/.
+    if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      return null;
+    }
+
     // 3. Fallback: cek legacy public/uploads/progress/
     const legacyDir = path.resolve(process.cwd(), "public", "uploads", "progress");
     const legacyPath = path.resolve(legacyDir, storageKeyOrId);

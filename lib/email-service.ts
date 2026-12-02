@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { getRuntimeConfig } from './runtime-config';
 import { isTestingModeActiveSync } from './db';
+import { isDevelopmentReadOnlyMode, isDummyEnvironment, isDummyEnvironmentRequested } from './environment-policy';
 
 export type EmailDeliveryStatus =
   | 'sent'
@@ -63,6 +64,9 @@ export function setMockEmailTransporter(mockTransporter: Transporter | null): vo
 }
 
 export function getEmailTransporter(): Transporter | null {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return null;
+  }
   if (isMockTransporterSet) {
     return transporterInstance;
   }
@@ -118,12 +122,17 @@ export async function verifyEmailTransporter(): Promise<{ success: boolean; mess
  * Honors Testing Mode suppression, deduplication, and honest provider status.
  */
 export async function sendEmergencyEmail(params: EmergencyEmailParams): Promise<EmailSendResult> {
-  // 1. Check Testing Mode suppression
-  if (isTestingModeActiveSync()) {
-    console.log(`[Email Service] 🛑 SUPPRESSED: Testing Mode active for branch ${params.branch}. Real email blocked.`);
+  // 1. Check Dummy Ecosystem / Testing Mode / Read-Only suppression
+  const isDummy = isDummyEnvironment() || isDummyEnvironmentRequested();
+  if (isDummy || isTestingModeActiveSync() || isDevelopmentReadOnlyMode()) {
+    console.log(`[Email Service] 🛑 SUPPRESSED: Dummy / Testing / Read-Only Mode active for branch ${params.branch}. Real email blocked.`);
     return {
       status: 'suppressed_testing_mode',
-      errorMessage: 'Email delivery suppressed because Testing Mode is active.',
+      errorMessage: isDummy
+        ? 'Pengiriman email eksternal dinonaktifkan pada Ekosistem Dummy.'
+        : isDevelopmentReadOnlyMode()
+          ? 'Email delivery suppressed in Development Read-Only mode.'
+          : 'Email delivery suppressed because Testing Mode is active.',
     };
   }
 
@@ -195,12 +204,17 @@ export interface HoApprovalNotificationEmailParams {
 export async function sendHoApprovalNotificationEmail(
   params: HoApprovalNotificationEmailParams
 ): Promise<EmailSendResult> {
-  // 1. Check Testing Mode suppression
-  if (isTestingModeActiveSync()) {
-    console.log(`[Email Service] 🛑 SUPPRESSED: Testing Mode active. Real email to ${params.to} blocked.`);
+  // 1. Check Dummy Ecosystem / Testing Mode / Read-Only suppression
+  const isDummy = isDummyEnvironment() || isDummyEnvironmentRequested();
+  if (isDummy || isTestingModeActiveSync() || isDevelopmentReadOnlyMode()) {
+    console.log(`[Email Service] 🛑 SUPPRESSED: Dummy / Testing / Read-Only Mode active. Real email to ${params.to} blocked.`);
     return {
       status: 'suppressed_testing_mode',
-      errorMessage: 'Email delivery suppressed because Testing Mode is active.',
+      errorMessage: isDummy
+        ? 'Pengiriman email persetujuan dinonaktifkan pada Ekosistem Dummy.'
+        : isDevelopmentReadOnlyMode()
+          ? 'Email delivery suppressed in Development Read-Only mode.'
+          : 'Email delivery suppressed because Testing Mode is active.',
     };
   }
 
@@ -266,6 +280,12 @@ export async function sendAdminTestEmail(
   targetEmail: string,
   actor: { id: string; name: string }
 ): Promise<EmailSendResult> {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return {
+      status: 'suppressed_testing_mode',
+      errorMessage: 'Pengiriman email uji coba dinonaktifkan pada Ekosistem Dummy.',
+    };
+  }
   const { email } = getRuntimeConfig();
   const normalizedTarget = targetEmail.trim().toLowerCase();
 

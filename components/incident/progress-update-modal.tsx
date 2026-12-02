@@ -31,6 +31,7 @@ import {
   CompletionApprovalRecord,
   CompletionApprovalHistoryRecord,
 } from "@/lib/completion-approval-service";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface ProgressUpdateModalProps {
   isOpen: boolean;
@@ -97,9 +98,9 @@ export function ProgressUpdateModal({
     try {
       setWorkflowLoading(true);
       const [permissionResponse, completionResponse, progressResponse] = await Promise.all([
-        fetch(`/api/incidents/${encodeURIComponent(incident.id)}/permissions`, { cache: "no-store" }),
-        fetch(`/api/incidents/${encodeURIComponent(incident.id)}/completion`, { cache: "no-store" }),
-        fetch(`/api/incidents/${encodeURIComponent(incident.id)}/progress`, { cache: "no-store" }),
+        fetch(withAppBasePath(`/api/incidents/${encodeURIComponent(incident.id)}/permissions`), { cache: "no-store" }),
+        fetch(withAppBasePath(`/api/incidents/${encodeURIComponent(incident.id)}/completion`), { cache: "no-store" }),
+        fetch(withAppBasePath(`/api/incidents/${encodeURIComponent(incident.id)}/progress`), { cache: "no-store" }),
       ]);
       const [permissionJson, completionJson, progressJson] = await Promise.all([
         permissionResponse.ok ? permissionResponse.json() : Promise.resolve(null),
@@ -142,7 +143,7 @@ export function ProgressUpdateModal({
       setErrorMessage(null);
       setSuccessResult(null);
 
-      fetch("/api/auth/me")
+      fetch(withAppBasePath("/api/auth/me"))
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data) setIdentity(data.user || data);
@@ -228,7 +229,7 @@ export function ProgressUpdateModal({
         formData.append("photos", file);
       });
 
-      const res = await fetch(`/api/incidents/${incident.id}/progress`, {
+      const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/progress`), {
         method: "POST",
         body: formData,
       });
@@ -403,7 +404,7 @@ export function ProgressUpdateModal({
                         className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-950"
                       >
                         <img
-                          src={p.watermarkedPath}
+                          src={withAppBasePath(p.watermarkedPath)}
                           alt="Watermarked Progress"
                           className="w-full h-40 object-cover"
                         />

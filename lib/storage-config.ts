@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import { isDummyEnvironmentRequested } from "./app-base-path";
 
 export interface StoragePaths {
   root: string;
@@ -20,11 +21,36 @@ export class StorageConfigError extends Error {
 }
 
 export function getPrivateStoragePaths(overrideRoot?: string): StoragePaths {
-  const root = overrideRoot
-    ? path.resolve(overrideRoot)
-    : process.env.PRIVATE_STORAGE_ROOT?.trim()
+  let root: string;
+  if (overrideRoot) {
+    root = path.resolve(overrideRoot);
+  } else if (isDummyEnvironmentRequested()) {
+    const dummyRoot = process.env.SPARTA_DUMMY_PRIVATE_STORAGE_ROOT?.trim();
+    if (process.env.NODE_ENV === "production" && !dummyRoot) {
+      throw new StorageConfigError(
+        "SPARTA_DUMMY_PRIVATE_STORAGE_ROOT wajib diisi pada Ekosistem Dummy Production.",
+        "DUMMY_STORAGE_CONFIG_MISSING"
+      );
+    }
+    root = path.resolve(dummyRoot || path.join(process.cwd(), "storage-dummy"));
+    const actualRoot = path.resolve(
+      process.env.PRIVATE_STORAGE_ROOT?.trim() || path.join(process.cwd(), "storage")
+    );
+    const relToActual = path.relative(actualRoot, root);
+    if (
+      root === actualRoot ||
+      (!relToActual.startsWith("..") && !path.isAbsolute(relToActual))
+    ) {
+      throw new StorageConfigError(
+        "SPARTA_DUMMY_PRIVATE_STORAGE_ROOT dilarang sama dengan atau berada di dalam storage aktual.",
+        "DUMMY_STORAGE_ISOLATION_VIOLATION"
+      );
+    }
+  } else {
+    root = process.env.PRIVATE_STORAGE_ROOT?.trim()
       ? path.resolve(process.env.PRIVATE_STORAGE_ROOT.trim())
       : path.resolve(process.cwd(), "storage");
+  }
 
   return {
     root,

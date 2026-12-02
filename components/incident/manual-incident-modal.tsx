@@ -7,6 +7,7 @@ import { Earthquake } from "@/types/disaster";
 import { FieldPhotoUploader, PhotoData } from "./field-photo-uploader";
 import { UserIdentity } from "@/lib/identity";
 import { useBodyScrollLock } from "@/lib/use-body-scroll-lock";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface ManualIncidentModalProps {
   isOpen: boolean;
@@ -73,7 +74,7 @@ export function ManualIncidentModal({
       try {
         const typeParam = tkpType === "DC" ? "FACILITY" : "TOKO";
         const res = await fetch(
-          `/api/stores/search?q=${encodeURIComponent(searchQuery.trim())}&type=${typeParam}&limit=10`
+          withAppBasePath(`/api/stores/search?q=${encodeURIComponent(searchQuery.trim())}&type=${typeParam}&limit=10`)
         );
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -117,7 +118,7 @@ export function ManualIncidentModal({
       return;
     }
     if (isOpen) {
-      fetch("/api/auth/me")
+      fetch(withAppBasePath("/api/auth/me"))
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data) setIdentity(data.user || data);

@@ -21,6 +21,7 @@ import {
   getPermissionScopeRule,
 } from "@/types/permission";
 import { AppDialog } from "@/components/shared/app-dialog";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface AddOverrideModalProps {
   isOpen: boolean;
@@ -138,7 +139,7 @@ export function AddOverrideModal({
     const timer = setTimeout(async () => {
       setIsSearchingBranch(true);
       try {
-        const res = await fetch(`/api/branches?q=${encodeURIComponent(branchQuery)}`);
+        const res = await fetch(withAppBasePath(`/api/branches?q=${encodeURIComponent(branchQuery)}`));
         if (res.ok) {
           const json = await res.json();
           setBranchResults(json.data || []);
@@ -233,7 +234,7 @@ export function AddOverrideModal({
 
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/admin/permissions/users/${userId}`, {
+      const res = await fetch(withAppBasePath(`/api/admin/permissions/users/${userId}`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

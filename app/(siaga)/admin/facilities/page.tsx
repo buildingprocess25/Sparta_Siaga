@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Building2, CheckCircle2, FileSpreadsheet, History, Loader2, MapPin, Search, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 type Facility = {
   id: string;
@@ -19,6 +20,7 @@ type Facility = {
 
 export default function FacilityAdminPage() {
   const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [branches, setBranches] = useState<Array<{ code: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -39,7 +41,7 @@ export default function FacilityAdminPage() {
     if (type) params.set("type", type);
     if (mapping) params.set("mapping", mapping);
     try {
-      const response = await fetch(`/api/admin/facilities?${params}`, { cache: "no-store" });
+      const response = await fetch(withAppBasePath(`/api/admin/facilities?${params}`), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Gagal memuat fasilitas");
       setFacilities(payload.data);
@@ -55,10 +57,23 @@ export default function FacilityAdminPage() {
     return () => window.clearTimeout(timeout);
   }, [load]);
 
+  useEffect(() => {
+    fetch(withAppBasePath("/api/branches"), { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (Array.isArray(payload?.data)) {
+          setBranches(payload.data.map((b: { code: string; name: string }) => ({ code: b.code, name: b.name })));
+        }
+      })
+      .catch(() => {
+        setBranches([]);
+      });
+  }, []);
+
   async function updateFacility(id: string, patch: Record<string, unknown>) {
     setSavingId(id);
     try {
-      const response = await fetch("/api/admin/facilities", {
+      const response = await fetch(withAppBasePath("/api/admin/facilities"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, ...patch }),
@@ -80,7 +95,7 @@ export default function FacilityAdminPage() {
   async function previewImport() {
     setImporting(true);
     try {
-      const response = await fetch("/api/admin/facilities/import", { cache: "no-store" });
+      const response = await fetch(withAppBasePath("/api/admin/facilities/import"), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Preview import gagal");
       setPreview(payload.data);
@@ -91,7 +106,7 @@ export default function FacilityAdminPage() {
   async function applyImport() {
     setImporting(true);
     try {
-      const response = await fetch("/api/admin/facilities/import", { method: "POST" });
+      const response = await fetch(withAppBasePath("/api/admin/facilities/import"), { method: "POST" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Import gagal");
       toast.success(`Import ${payload.data.total} fasilitas selesai`);
@@ -103,7 +118,7 @@ export default function FacilityAdminPage() {
   async function openAudit(facility: Facility) {
     setAuditFacility(facility); setAuditLoading(true); setAudit([]);
     try {
-      const response = await fetch(`/api/admin/facilities/${facility.id}/audit`, { cache: "no-store" });
+      const response = await fetch(withAppBasePath(`/api/admin/facilities/${facility.id}/audit`), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Gagal memuat audit");
       setAudit(payload.data);
@@ -174,9 +189,32 @@ export default function FacilityAdminPage() {
                   <label className="text-xs font-semibold text-slate-600">Longitude<input type="number" step="any" defaultValue={facility.longitude} onBlur={(event) => { const value = Number(event.target.value); if (Number.isFinite(value) && value !== facility.longitude) updateFacility(facility.id, { longitude: value }); }} className="mt-1 min-h-11 w-full rounded-md border border-slate-300 px-2 text-sm font-normal" /></label>
                 </div>
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Cabang penanggung jawab
-                  <input defaultValue={facility.branch_id || ""} placeholder="Belum dipetakan"
-                    onBlur={(event) => { const next = event.target.value.trim() || null; if (next !== facility.branch_id) updateFacility(facility.id, { branchId: next }); }}
-                    className="mt-1 min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 focus-visible:ring-2 focus-visible:ring-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+                  {branches.length > 0 ? (
+                    <select
+                      value={facility.branch_id || ""}
+                      disabled={savingId === facility.id}
+                      onChange={(event) => {
+                        const next = event.target.value.trim() || null;
+                        if (next !== facility.branch_id) updateFacility(facility.id, { branchId: next });
+                      }}
+                      className="mt-1 min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 focus-visible:ring-2 focus-visible:ring-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">Belum dipetakan</option>
+                      {facility.branch_id &&
+                        !branches.some((b) => b.code.toUpperCase() === facility.branch_id?.toUpperCase()) && (
+                          <option value={facility.branch_id}>{facility.branch_id} (Legacy)</option>
+                        )}
+                      {branches.map((b) => (
+                        <option key={b.code} value={b.code}>
+                          {b.code.toUpperCase() === b.name.toUpperCase() ? b.name : `${b.code} — ${b.name}`}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input defaultValue={facility.branch_id || ""} placeholder="Belum dipetakan"
+                      onBlur={(event) => { const next = event.target.value.trim() || null; if (next !== facility.branch_id) updateFacility(facility.id, { branchId: next }); }}
+                      className="mt-1 min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 focus-visible:ring-2 focus-visible:ring-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+                  )}
                 </label>
                 <div className="grid gap-2"><button type="button" disabled={savingId === facility.id || !facility.mapping_verified_at}
                   onClick={() => updateFacility(facility.id, { autoReportEnabled: !facility.auto_report_enabled })}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link2, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 type RepairLink = { repair_reference_id: string; verified_by: string; verification_notes: string | null; created_at: string };
 
@@ -15,7 +16,7 @@ export function RepairLinksCard({ incidentId, readOnly = false }: { incidentId: 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch(`/api/incidents/${incidentId}/repair-links`, { cache: "no-store" });
+      const response = await fetch(withAppBasePath(`/api/incidents/${incidentId}/repair-links`), { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Gagal memuat pekerjaan terkait");
       setLinks(payload.data);
@@ -27,7 +28,7 @@ export function RepairLinksCard({ incidentId, readOnly = false }: { incidentId: 
   async function mutate(method: "POST" | "DELETE", repairReferenceId: string) {
     setSaving(true);
     try {
-      const response = await fetch(`/api/incidents/${incidentId}/repair-links`, {
+      const response = await fetch(withAppBasePath(`/api/incidents/${incidentId}/repair-links`), {
         method, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repairReferenceId, notes }),
       });

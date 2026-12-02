@@ -2,17 +2,21 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
-import { 
-  ShieldAlert, 
-  Loader2, 
-  LogIn, 
-  Terminal, 
-  Building2, 
+import {
+  ShieldAlert,
+  Loader2,
+  LogIn,
+  Terminal,
+  Building2,
   ChevronRight,
   ShieldCheck,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  Eye,
+  Database,
+  Lock,
 } from "lucide-react";
+import { isDummyClientMode, withAppBasePath } from "@/lib/app-base-path";
 
 interface DevRoleOption {
   id: string;
@@ -98,16 +102,27 @@ const DEV_ROLES: DevRoleOption[] = [
   },
 ];
 
-const BRANCHES = [
-  { id: "BANDUNG", name: "Cabang Bandung", code: "BDG" },
-  { id: "CIKOKOL", name: "Cabang Cikokol", code: "CKL" },
-];
+const DEFAULT_BRANCHES = ["BANDUNG", "CIKOKOL"];
+
+function formatBranchLabel(branch: string): { label: string; code?: string } {
+  if (branch === "BANDUNG") return { label: "Cabang Bandung", code: "BDG" };
+  if (branch === "CIKOKOL") return { label: "Cabang Cikokol", code: "CKL" };
+  return { label: branch };
+}
 
 export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [initLoading, setInitLoading] = useState(true);
   const [isDevMode, setIsDevMode] = useState(false);
+  const [isDummyMode, setIsDummyMode] = useState<boolean>(() => isDummyClientMode());
+  const [dummyIdentifier, setDummyIdentifier] = useState("");
+  const [dummyPassword, setDummyPassword] = useState("");
+  const [testEnvironment, setTestEnvironment] = useState(false);
+  const [isReadOnlyMode, setIsReadOnlyMode] = useState(false);
+  const [gateEnabled, setGateEnabled] = useState(false);
+  const [passcode, setPasscode] = useState("");
   const [selectedRoleId, setSelectedRoleId] = useState("sysadmin");
+  const [availableBranches, setAvailableBranches] = useState<string[]>(DEFAULT_BRANCHES);
   const [selectedBranch, setSelectedBranch] = useState("BANDUNG");
   const [error, setError] = useState("");
   const [ssoPortalUrl, setSsoPortalUrl] = useState(
@@ -138,37 +153,54 @@ export default function LoginPage() {
         UserBlocked: "Akses akun Anda telah dinonaktifkan.",
         SessionCreationFailed: "Gagal membuat sesi login perangkat SIAGA. Silakan coba lagi.",
         SsoServiceUnavailable: "Layanan autentikasi SPARTA Portal sedang tidak dapat dihubungi.",
+        ReadOnlyDevMode: "Login SSO dinonaktifkan pada mode Development Production Read-Only. Gunakan Quick Login di bawah.",
+        DummyModeSsoDisabled: "Portal SSO dinonaktifkan pada Ekosistem Dummy. Masuk menggunakan kredensial akun dummy.",
         ServerError: "Terjadi kesalahan internal saat memproses autentikasi SSO.",
       };
       setError(errorMap[err] || `Autentikasi SSO gagal (${err}). Silakan coba kembali.`);
     }
 
     // Determine environment policy
-    fetch("/api/auth/env-status")
+    fetch(withAppBasePath("/api/auth/env-status"))
       .then((res) => res.json())
       .then((data) => {
         if (data.ssoPortalUrl) {
           setSsoPortalUrl(data.ssoPortalUrl);
         }
 
-        if (data.isDevelopment && data.isQuickLoginAllowed) {
-          setIsDevMode(true);
+        if (data.isDummyMode === true) {
+          setIsDummyMode(true);
+          setIsDevMode(false);
+          setTestEnvironment(false);
+          setInitLoading(false);
+          return;
+        }
+
+        setIsDummyMode(false);
+        setTestEnvironment(data.isTestEnvironment === true);
+        setIsReadOnlyMode(data.isReadOnlyMode === true);
+        setGateEnabled(data.gateEnabled === true);
+        if (Array.isArray(data.availableBranches) && data.availableBranches.length > 0) {
+          setAvailableBranches(data.availableBranches);
+          setSelectedBranch((prev) =>
+            data.availableBranches.includes(prev) ? prev : data.availableBranches[0]
+          );
+        }
+
+        if (data.isTestEnvironment) {
+          setIsDevMode(data.isQuickLoginAllowed === true);
           setInitLoading(false);
         } else {
           setIsDevMode(false);
-          // If in UAT or Production and there's NO error query parameter, redirect to Portal SSO immediately
-          if (!err) {
-            window.location.href = data.ssoPortalUrl || ssoPortalUrl;
-          } else {
-            setInitLoading(false);
-          }
+          if (data.environment === "production" && !err && data.ssoPortalUrl) window.location.href = data.ssoPortalUrl;
+          else setInitLoading(false);
         }
       })
       .catch(() => {
         setIsDevMode(false);
         setInitLoading(false);
       });
-  }, [ssoPortalUrl]);
+  }, []);
 
   const handleQuickLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,7 +208,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/quick-login", {
+      const res = await fetch(withAppBasePath("/api/auth/quick-login"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -190,7 +222,7 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        window.location.href = data.redirectTo || "/";
+        window.location.href = withAppBasePath(data.redirectTo || "/");
       } else {
         setError(data.message || data.error || "Gagal masuk menggunakan Quick Login.");
       }
@@ -201,29 +233,191 @@ export default function LoginPage() {
     }
   };
 
+  const handleGate = async (e: React.FormEvent) => {
+    e.preventDefault(); setLoading(true); setError("");
+    try {
+      const res = await fetch(withAppBasePath("/api/auth/gate-verify"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode }) });
+      if (res.ok) window.location.replace(withAppBasePath("/login"));
+      else setError(res.status === 429 ? "Terlalu banyak percobaan. Coba lagi nanti." : "Gate gagal diverifikasi.");
+    } catch { setError("Gate tidak dapat dihubungi."); }
+    finally { setPasscode(""); setLoading(false); }
+  };
+
+  const handleDummyLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(withAppBasePath("/api/auth/login"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          identifier: dummyIdentifier.trim(),
+          password: dummyPassword,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        window.location.href = data.redirect || withAppBasePath("/");
+        return;
+      }
+
+      if (res.status === 429) {
+        const waitSec = data.retryAfterSeconds ? ` Coba lagi dalam ${data.retryAfterSeconds} detik.` : "";
+        setError((data.error || "Terlalu banyak percobaan login gagal.") + waitSec);
+      } else {
+        setError(data.error || "Username/Email atau password dummy tidak valid.");
+      }
+    } catch {
+      setError("Terjadi kesalahan jaringan saat melakukan login dummy.");
+    } finally {
+      setDummyPassword("");
+      setLoading(false);
+    }
+  };
+
   const selectedRole = DEV_ROLES.find((r) => r.id === selectedRoleId) || DEV_ROLES[0];
 
-  // Initial redirecting state for UAT / Production when visiting /login without error
-  if (initLoading && !error && !isDevMode) {
+  if (isDummyMode && !initLoading) {
     return (
       <div className="min-h-screen bg-[#f5f7f9] flex flex-col justify-center items-center p-4">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl p-8 text-center flex flex-col items-center">
-          <Loader2 className="w-8 h-8 text-[#123B6D] animate-spin mb-4" />
-          <p className="text-sm font-bold text-slate-800">Menghubungkan ke Portal SPARTA SSO...</p>
-          <p className="text-xs text-slate-500 mt-1">Autentikasi UAT & Production wajib melalui SSO.</p>
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-lg overflow-hidden border border-slate-200">
+          <div className="bg-[#123B6D] p-7 text-center flex flex-col items-center">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black tracking-wider uppercase bg-[#F6C800] text-slate-950 mb-4">
+              <Database className="w-3.5 h-3.5" />
+              EKOSISTEM DUMMY
+            </span>
+            <div className="w-14 h-14 relative bg-white/10 rounded-xl p-2 mb-3">
+              <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA Logo" fill className="object-contain" priority />
+            </div>
+            <h1 className="text-xl font-black text-white tracking-wider">SPARTA SIAGA</h1>
+            <p className="text-blue-200 text-xs mt-1">
+              Lingkungan Pengujian Terisolasi (Database siaga_dummy)
+            </p>
+          </div>
+
+          <div className="p-6 sm:p-7">
+            <div className="mb-5 p-3.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-200 text-xs leading-relaxed">
+              <strong>Mode Dummy Aktif:</strong> Hanya akun dummy terdaftar (<code className="font-mono">dummy.&lt;role&gt;.&lt;cabang&gt;</code> atau <code className="font-mono">dummy.ho.admin</code>) yang dapat masuk. Notifikasi dan integrasi aktual dinonaktifkan.
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="mb-5 p-3.5 bg-red-50 text-red-800 rounded-xl border border-red-200 flex items-start gap-2.5 text-xs font-semibold"
+              >
+                <ShieldAlert className="w-4 h-4 mt-0.5 shrink-0 text-red-600" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleDummyLogin} className="space-y-4">
+              <div>
+                <label htmlFor="dummy-identifier" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Username / Email Dummy
+                </label>
+                <input
+                  id="dummy-identifier"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  maxLength={128}
+                  value={dummyIdentifier}
+                  onChange={(e) => setDummyIdentifier(e.target.value)}
+                  placeholder="Contoh: dummy.bmc.sidoarjo"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#123B6D]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="dummy-password" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="dummy-password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    maxLength={1024}
+                    value={dummyPassword}
+                    onChange={(e) => setDummyPassword(e.target.value)}
+                    placeholder="Masukkan password akun dummy"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#123B6D]"
+                  />
+                  <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 px-4 bg-[#123B6D] hover:bg-[#0e2e56] text-white font-bold rounded-xl shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex justify-center items-center gap-2 text-sm min-h-[44px]"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Memverifikasi Kredensial...</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-4 h-4" />
+                    <span>Masuk Ekosistem Dummy</span>
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     );
   }
 
-  // UAT or Production Error Screen (No Direct Form, only SSO Portal Re-entry)
+  // Initial redirecting state for Production when visiting /login without error
+  if (initLoading && !error && !isDevMode) {
+    return (
+      <div className="min-h-screen bg-[#f5f7f9] flex flex-col justify-center items-center p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl p-8 text-center flex flex-col items-center">
+          <Loader2 className="w-8 h-8 text-[#123B6D] animate-spin mb-4" />
+          <p className="text-sm font-bold text-slate-800">Memeriksa environment...</p>
+          <p className="text-xs text-slate-500 mt-1">Memeriksa kebijakan autentikasi.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (testEnvironment && !isDevMode) return (
+    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+      <form onSubmit={handleGate} className="w-full max-w-md bg-white rounded-2xl shadow-lg p-6 space-y-4">
+        <h1 className="text-xl font-bold text-slate-900">SPARTA SIAGA — Gate Access</h1>
+        <p className="text-sm text-slate-600">
+          {isReadOnlyMode
+            ? "Mode Development Read-Only (data aktual Production, khusus akses lokal berwenang)."
+            : "Lingkungan Development terproteksi Gate. Hanya penguji berwenang."}
+        </p>
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {!gateEnabled && <p className="text-sm text-amber-800">Gate belum diaktifkan oleh administrator.</p>}
+        <label className="block text-sm font-medium text-slate-800">Gate passcode
+          <input type="password" autoComplete="off" required maxLength={1024} value={passcode} onChange={e => setPasscode(e.target.value)} className="mt-2 w-full rounded-lg border p-3" />
+        </label>
+        <button disabled={loading || !gateEnabled} className="w-full rounded-lg bg-[#123B6D] text-white p-3 disabled:opacity-50">Verifikasi</button>
+      </form>
+    </div>
+  );
+
+  // Production Error Screen (SSO Portal Re-entry)
   if (!isDevMode) {
     return (
       <div className="min-h-screen bg-[#f5f7f9] flex flex-col justify-center items-center p-4">
         <div className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden">
           <div className="bg-[#123B6D] p-8 text-center flex flex-col items-center">
             <div className="w-16 h-16 relative bg-white/10 rounded-xl p-2 mb-4">
-              <Image src="/brand/building_logo.png" alt="SPARTA Logo" fill className="object-contain" priority />
+              <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA Logo" fill className="object-contain" priority />
             </div>
             <h1 className="text-2xl font-black text-white tracking-widest mb-1">SPARTA SIAGA</h1>
             <p className="text-blue-200 text-xs font-medium tracking-wider uppercase">
@@ -248,7 +442,7 @@ export default function LoginPage() {
               <div className="mb-6 p-4 bg-blue-50 text-blue-900 rounded-2xl border border-blue-200 text-center">
                 <p className="font-bold text-sm">Autentikasi Tunggal Terpusat</p>
                 <p className="text-xs text-blue-700 mt-1">
-                  Akses SPARTA SIAGA wajib melalui Portal SPARTA SSO Corporate / UAT.
+                  Akses SPARTA SIAGA wajib melalui Portal SPARTA SSO.
                 </p>
               </div>
             )}
@@ -270,7 +464,7 @@ export default function LoginPage() {
     );
   }
 
-  // LOCAL DEVELOPMENT ONLY — Quick Login with 9 Role Selection
+  // DEVELOPMENT — Quick Login with 9 Role Selection (Isolated DB or Production Read-Only)
   return (
     <div className="min-h-screen bg-[#0f172a] flex flex-col justify-center items-center p-4 py-8">
       <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl overflow-hidden border border-slate-800">
@@ -278,29 +472,49 @@ export default function LoginPage() {
         <div className="bg-[#123B6D] p-6 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 relative bg-white/10 rounded-xl p-2 shrink-0">
-              <Image src="/brand/building_logo.png" alt="SPARTA Logo" fill className="object-contain" priority />
+              <Image src={withAppBasePath("/brand/building_logo.png")} alt="SPARTA Logo" fill className="object-contain" priority />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-lg font-black tracking-wide">SPARTA SIAGA</h1>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-slate-950 tracking-wider">
                   <Terminal className="w-3 h-3" />
-                  LOCAL DEVELOPMENT ONLY
+                  DEVELOPMENT
                 </span>
               </div>
-              <p className="text-blue-200 text-xs mt-0.5">Development Login &amp; Role Simulator</p>
+              <p className="text-blue-200 text-xs mt-0.5">
+                {isReadOnlyMode
+                  ? "Quick Login • Data Aktual Production (Read-Only)"
+                  : "Quick Login & Role Simulator • Isolated Aiven DB"}
+              </p>
             </div>
           </div>
 
           <div className="hidden sm:block text-right">
-            <span className="text-[11px] font-semibold text-blue-200 bg-white/10 px-3 py-1.5 rounded-lg border border-white/15">
-              Port 3004 • Loopback Safe
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg border ${
+                isReadOnlyMode
+                  ? "bg-amber-400/20 text-amber-200 border-amber-300/40"
+                  : "bg-white/10 text-blue-200 border-white/15"
+              }`}
+            >
+              {isReadOnlyMode ? <Eye className="w-3.5 h-3.5" /> : <Database className="w-3.5 h-3.5" />}
+              {isReadOnlyMode ? "Production Read-Only" : "Isolated Aiven DB"}
             </span>
           </div>
         </div>
 
         {/* Development Quick Login Body */}
         <div className="p-6 sm:p-8">
+          {isReadOnlyMode && (
+            <div className="mb-5 p-3.5 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 rounded-xl text-xs border border-amber-200 dark:border-amber-800 flex items-start gap-2.5">
+              <Eye className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="leading-relaxed">
+                <strong>Mode Data Aktual Read-Only aktif:</strong> terhubung ke PostgreSQL Production dengan hak <code className="font-mono">SELECT</code> saja. Sesi Quick Login disimpan di memori lokal; semua tulis DB, simulasi, provisioning, worker, dan notifikasi diblokir.
+              </div>
+            </div>
+          )}
+
           <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -308,7 +522,7 @@ export default function LoginPage() {
                 Pilih Role Developer
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Pilih salah satu dari 9 role resmi untuk testing UI, workflow, dan RBAC tanpa SSO.
+                Pilih salah satu dari 9 role resmi untuk testing UI, tampilan data, dan RBAC tanpa SSO.
               </p>
             </div>
           </div>
@@ -363,28 +577,46 @@ export default function LoginPage() {
 
             {/* Branch Selector for Branch-Scoped Roles */}
             {selectedRole.requiresBranch ? (
-              <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 flex items-center gap-1.5">
+              <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                   Pilih Cabang Penugasan ({selectedRole.name})
                 </label>
-                <div className="grid grid-cols-2 gap-3">
-                  {BRANCHES.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setSelectedBranch(b.id)}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all text-center flex items-center justify-center gap-2 ${
-                        selectedBranch === b.id
-                          ? "bg-[#123B6D] text-white border-[#123B6D] shadow-sm"
-                          : "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-                      }`}
-                    >
-                      <span>{b.name}</span>
-                      <span className="text-[10px] opacity-75">({b.code})</span>
-                    </button>
-                  ))}
-                </div>
+                {availableBranches.length <= 2 ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    {availableBranches.map((branchName) => {
+                      const meta = formatBranchLabel(branchName);
+                      return (
+                        <button
+                          key={branchName}
+                          type="button"
+                          onClick={() => setSelectedBranch(branchName)}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all text-center flex items-center justify-center gap-2 ${
+                            selectedBranch === branchName
+                              ? "bg-[#123B6D] text-white border-[#123B6D] shadow-sm"
+                              : "bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                          }`}
+                        >
+                          <span>{meta.label}</span>
+                          {meta.code && <span className="text-[10px] opacity-75">({meta.code})</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <select
+                    aria-label="Pilih Cabang Penugasan"
+                    value={selectedBranch}
+                    onChange={(e) => setSelectedBranch(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    {availableBranches.map((branchName) => (
+                      <option key={branchName} value={branchName}>
+                        {branchName}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             ) : (
               <div className="p-3 bg-blue-50/50 dark:bg-blue-950/20 rounded-xl border border-blue-100 dark:border-blue-900/40 text-xs text-blue-800 dark:text-blue-300 flex items-center justify-between">
@@ -415,7 +647,7 @@ export default function LoginPage() {
 
           {/* Footer Warning */}
           <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 text-center text-[11px] text-slate-500 dark:text-slate-400">
-            Quick Login hanya aktif pada local loopback development. UAT dan Production wajib menggunakan autentikasi SSO terpusat.
+            Quick Login hanya aktif pada lingkungan Development. Production wajib menggunakan autentikasi Portal SPARTA SSO.
           </div>
         </div>
       </div>

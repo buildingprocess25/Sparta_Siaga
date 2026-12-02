@@ -4,6 +4,8 @@ import { dbGetIncidentById, dbUpdateIncident } from "./incident-db";
 import { checkUserPermission } from "./permission-service";
 import { formatServerTimestampWib } from "./watermark";
 import { IncidentRecord } from "@/types/incident";
+import { effectiveBranchValue } from "./sparta-rollout";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
 
 export type WorkStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
 export type PhotoType = "PROGRESS" | "FINAL" | "HANDOVER";
@@ -59,7 +61,7 @@ export interface CreateProgressUpdateParams {
 let tablesEnsured = false;
 
 export async function ensureProgressTables(): Promise<void> {
-  if (tablesEnsured) return;
+  if (tablesEnsured || isDevelopmentReadOnlyMode() || isDummyEnvironment()) return;
   const pool = getDbPool();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS report_progress_updates (
@@ -437,7 +439,7 @@ export class ProgressService {
           "REPORT_UPDATE_PROGRESS",
           "ALLOW",
           "BRANCH",
-          report.branch || null,
+          effectiveBranchValue(report) || report.branch || null,
           `Progress diupdate menjadi ${percentage}%. Deskripsi: ${params.description}`,
         ]
       );
@@ -499,6 +501,7 @@ export class ProgressService {
       systemRole?: string;
       scope?: string | null;
       branch?: string | null;
+      branchCode?: string | null;
     };
     reason?: string;
   }): Promise<IncidentRecord> {

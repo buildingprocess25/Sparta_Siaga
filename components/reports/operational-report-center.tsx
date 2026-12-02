@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 const DISASTER_ID_MAP: Record<string, string> = {
   earthquake: "Gempa Bumi",
@@ -100,7 +101,7 @@ export function OperationalReportCenter({
   const [identityLoading, setIdentityLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/auth/me")
+    fetch(withAppBasePath("/api/auth/me"))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data) setIdentity(data.user || data);

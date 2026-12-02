@@ -1,5 +1,6 @@
 import { getDbPool } from "./db";
 import { sendEmergencyEmail, getBranchDutyOfficerEmail } from "./email-service";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "./environment-policy";
 
 export type DeliveryChannel = "email" | "whatsapp";
 export type DeliveryStatus =
@@ -33,6 +34,27 @@ export class ReportDistributionService {
   static async distributeReport(reportId: string, branch: string, data?: any) {
     const verifiedEmailRecipient = getBranchDutyOfficerEmail(branch);
     const mockWaRecipient = `+628000000${branch.length}`;
+
+    if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      const dummyMsg = "Distribusi eksternal (Email & WhatsApp) dinonaktifkan pada Ekosistem Dummy.";
+      await this.recordDelivery({
+        reportId,
+        channel: "email",
+        recipient: verifiedEmailRecipient,
+        status: "suppressed_testing_mode",
+        attemptedAt: new Date().toISOString(),
+        errorMessage: dummyMsg,
+      });
+      await this.recordDelivery({
+        reportId,
+        channel: "whatsapp",
+        recipient: mockWaRecipient,
+        status: "suppressed_testing_mode",
+        attemptedAt: new Date().toISOString(),
+        errorMessage: dummyMsg,
+      });
+      return;
+    }
 
     // 1. Dispatch real email via email-service
     const subject = `[SPARTA SIAGA] Distribusi Laporan Darurat ${reportId} — Cabang ${branch}`;
@@ -79,21 +101,23 @@ export class ReportDistributionService {
    */
   static async recordDelivery(record: DistributionRecord) {
     const pool = getDbPool();
-    
-    // Ensure table exists (in a real app this is handled by migrations)
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS report_distributions (
-        id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-        report_id VARCHAR(50) NOT NULL,
-        channel VARCHAR(20) NOT NULL,
-        recipient VARCHAR(100) NOT NULL,
-        status VARCHAR(30) NOT NULL,
-        provider_message_id VARCHAR(100),
-        attempted_at TIMESTAMPTZ NOT NULL,
-        sent_at TIMESTAMPTZ,
-        error_message TEXT
-      )
-    `);
+
+    // Ensure table exists (in a real app this is handled by migrations; siaga_dummy_app has no DDL privilege)
+    if (!isDummyEnvironment() && !isDummyEnvironmentRequested()) {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS report_distributions (
+          id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+          report_id VARCHAR(50) NOT NULL,
+          channel VARCHAR(20) NOT NULL,
+          recipient VARCHAR(100) NOT NULL,
+          status VARCHAR(30) NOT NULL,
+          provider_message_id VARCHAR(100),
+          attempted_at TIMESTAMPTZ NOT NULL,
+          sent_at TIMESTAMPTZ,
+          error_message TEXT
+        )
+      `);
+    }
 
     await pool.query(
       `INSERT INTO report_distributions 

@@ -1,3 +1,8 @@
+## Konteks project
+
+- Konteks utama project: `docs/05-production/SPARTA_SIAGA_MASTER_CONTEXT.md`.
+- Integrasi Portal SPARTA (SSO, provisioning user, master data): `docs/05-production/SIAGA_PORTAL_INTEGRATION_MASTER_CONTEXT.md`. Tahap user (SSO + provisioning) aktif sejak 2 Desember 2026; master cabang/toko/fasilitas ditunda. Repo `../login-sparta` hanya diubah dengan izin pengguna.
+
 <!-- antislop:start -->
 ## antislop
 For UI, copy, people, mobile layout, or code comments work, read these installed skill files directly (use these paths even if a same-named global skill exists):

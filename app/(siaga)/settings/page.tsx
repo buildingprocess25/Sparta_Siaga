@@ -5,6 +5,7 @@ import { useSiaga } from "@/components/layout/siaga-context";
 import { Bell, Monitor, Moon, Sun, Smartphone, Server, Camera, Image as ImageIcon, Trash2, X, Loader2, MapPin, CheckCircle2, AlertTriangle, Info } from "lucide-react";
 import { getNotificationPermission, requestDesktopNotificationPermission, triggerDesktopPopup } from "@/lib/desktop-notification";
 import { toast } from "sonner";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 export default function SettingsPage() {
   const { theme, handleToggleTheme } = useSiaga();
@@ -216,7 +217,7 @@ export default function SettingsPage() {
 
   const fetchIdentity = async () => {
     try {
-      const res = await fetch("/api/auth/me");
+      const res = await fetch(withAppBasePath("/api/auth/me"));
       if (res.ok) {
         const data = await res.json();
         setIdentity(data.user || data);
@@ -339,7 +340,7 @@ export default function SettingsPage() {
       const formData = new FormData();
       formData.append("file", blob, filename);
 
-      const res = await fetch("/api/profile/avatar", {
+      const res = await fetch(withAppBasePath("/api/profile/avatar"), {
         method: "POST",
         body: formData,
       });
@@ -365,7 +366,7 @@ export default function SettingsPage() {
     if (!confirm("Hapus foto profil?")) return;
     setIsUploading(true);
     try {
-      const res = await fetch("/api/profile/avatar", { method: "DELETE" });
+      const res = await fetch(withAppBasePath("/api/profile/avatar"), { method: "DELETE" });
       if (!res.ok) throw new Error("Gagal hapus foto");
       window.location.reload();
     } catch (e) {
@@ -398,7 +399,7 @@ export default function SettingsPage() {
           <div className="p-5 flex flex-col sm:flex-row items-center sm:items-start gap-6">
             <div className="relative group shrink-0">
               {identity?.avatarUrl ? (
-                <img src={identity.avatarUrl} alt="Avatar" className={`w-24 h-24 rounded-full object-cover shadow-sm border-4 ${isDark ? "border-slate-800" : "border-white"}`} />
+                <img src={withAppBasePath(identity.avatarUrl)} alt="Avatar" className={`w-24 h-24 rounded-full object-cover shadow-sm border-4 ${isDark ? "border-slate-800" : "border-white"}`} />
               ) : (
                 <div className={`w-24 h-24 rounded-full flex items-center justify-center text-3xl font-bold text-white shadow-sm border-4 ${isDark ? "border-slate-800 bg-[#1D5AA6]" : "border-white bg-[#1D5AA6]"}`}>
                   {identity?.name ? identity.name.charAt(0).toUpperCase() : "U"}

@@ -1,11 +1,21 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { dbUpsertUser } from "@/lib/user-db";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 import fs from "fs/promises";
 import path from "path";
 
 export async function POST(request: Request) {
   try {
+    if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+      return NextResponse.json(
+        {
+          error: "Unggah avatar dinonaktifkan pada Ekosistem Dummy agar tidak menulis ke direktori public aktual.",
+          code: "DUMMY_EXTERNAL_SIDE_EFFECT_BLOCKED",
+        },
+        { status: 403 }
+      );
+    }
     const sessionUser = await getSessionUser();
     if (!sessionUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

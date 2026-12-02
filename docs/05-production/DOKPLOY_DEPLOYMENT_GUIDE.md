@@ -76,6 +76,11 @@ APP_BASE_URL=https://siaga.sparta.co.id
 # Optional upstream integration URLs (if enabled)
 SPARTA_API_URL=https://api.sparta.co.id
 SPARTA_LOGIN_URL=https://login.sparta.co.id
+
+# Portal SPARTA provisioning (see SIAGA_PORTAL_INTEGRATION_MASTER_CONTEXT.md)
+SPARTA_INTERNAL_API_KEY=<PORTAL_INTERNAL_API_KEY>
+SPARTA_PROVISIONING_SECRET=<SAME_AS_PORTAL_SPARTA_PROVISIONING_SECRET_SIAGA_MIN_32_CHARS>
+SPARTA_LOCAL_LOGIN_TRANSITION_ENABLED=false
 ```
 
 ---

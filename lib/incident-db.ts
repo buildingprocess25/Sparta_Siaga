@@ -1,5 +1,7 @@
 import { getDbPool } from "./db";
 import { IncidentRecord, ManagementInstruction } from "@/types/incident";
+import { branchSqlKey, branchSqlParameter } from "./sparta-rollout";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
 
 export function rowToIncident(row: Record<string, unknown>): IncidentRecord {
   return {
@@ -15,6 +17,7 @@ export function rowToIncident(row: Record<string, unknown>): IncidentRecord {
     storeId: row.store_id as string,
     storeName: (row.location_name_snapshot ?? row.store_name ?? "Lokasi tanpa nama") as string,
     branch: row.branch as string,
+    branchCode: (row.branch_code as string) ?? null,
     locationCity: row.location_city as string,
     locationKind: (row.location_kind as IncidentRecord["locationKind"]) ?? undefined,
     locationId: (row.location_id as string) ?? undefined,
@@ -127,7 +130,7 @@ export async function dbFindAutoEarthquakeReport(
   const branchRes = await pool.query(
     `SELECT * FROM incidents
      WHERE earthquake_event_id = $1 
-       AND branch = $2 
+       AND ${branchSqlKey("branch")} = ${branchSqlParameter("$2")}
        AND (store_id = $2 OR store_id IS NULL OR store_id = '')
        AND report_origin = 'automatic_earthquake'
      LIMIT 1`,
@@ -160,7 +163,7 @@ export async function dbFindManualEarthquakeReportByEvent(
     const branchRes = await pool.query(
       `SELECT * FROM incidents
        WHERE earthquake_event_id = $1
-         AND branch = $2 
+         AND ${branchSqlKey("branch")} = ${branchSqlParameter("$2")}
          AND (store_id = $2 OR store_id IS NULL OR store_id = '')
          AND report_origin = 'manual'
        ORDER BY created_at DESC
@@ -199,7 +202,7 @@ export async function dbFindUnlinkedManualEarthquakeCandidates(
 
 let isReporterColumnEnsured = false;
 async function ensureReporterColumn(pool: ReturnType<typeof getDbPool>) {
-  if (isReporterColumnEnsured) return;
+  if (isReporterColumnEnsured || isDevelopmentReadOnlyMode() || isDummyEnvironment()) return;
   try {
     await pool.query(`ALTER TABLE incidents ADD COLUMN IF NOT EXISTS reporter JSONB;`);
     await pool.query(`ALTER TABLE incidents ADD COLUMN IF NOT EXISTS reminder_24h_sent_at TIMESTAMP WITH TIME ZONE;`);

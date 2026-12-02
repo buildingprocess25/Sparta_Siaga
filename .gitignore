@@ -65,3 +65,5 @@ graphify-out/
 
 EVALUATOR_CREDENTIALS*
 *.credentials.local
+
+/database/dummy/bundles/siaga_dummy_seed.sql

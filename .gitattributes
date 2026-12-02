@@ -1,0 +1,4 @@
+database/migrations/00*.sql text eol=lf
+database/migrations/01[0-7]_*.sql text eol=lf
+database/migrations/020_sparta_user_provisioning_stage.sql text eol=lf
+database/dummy/bundles/*.sql text eol=lf

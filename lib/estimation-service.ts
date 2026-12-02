@@ -5,6 +5,8 @@ import {
   evaluateWorkReadiness,
   resolveWorkReadinessCategory,
 } from "./work-readiness";
+import { effectiveBranchValue } from "./sparta-rollout";
+import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
 
 export type HandlerType = "BMS" | "BES" | "BUILDING" | "REKANAN";
 export type TargetSystem = "SPARTA_MAINTENANCE" | "BNM_MANTRA";
@@ -81,7 +83,7 @@ export interface UpdateEstimationRouteParams {
 let tableEnsured = false;
 
 export async function ensureEstimationRoutesTable(): Promise<void> {
-  if (tableEnsured) return;
+  if (tableEnsured || isDevelopmentReadOnlyMode() || isDummyEnvironment()) return;
   const pool = getDbPool();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS report_estimation_routes (
@@ -231,7 +233,7 @@ export class EstimationIntegrationService {
 
     const rep = params.report || (await dbGetIncidentById(params.reportId));
     const storeCode = rep?.storeId || (rep as any)?.facilityId || null;
-    const branchCode = rep?.branch || null;
+    const branchCode = rep ? (effectiveBranchValue(rep) || rep.branch || null) : null;
     const initialStatus: RoutingStatus = "WAITING_ESTIMATION";
     const initialWorkStatus: WorkStatus = "NOT_READY";
     const initialDataSource: DataSource = params.dataSource || "MANUAL";

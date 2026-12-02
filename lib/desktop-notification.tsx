@@ -6,6 +6,7 @@ import {
   cleanDisplayText,
   formatNotificationWibTimestamp,
 } from "./display-formatters";
+import { isDummyClientMode, withAppBasePath } from "./app-base-path";
 
 /**
  * Global audio context reference with autoplay unlock mechanism
@@ -220,25 +221,27 @@ export function triggerDesktopPopup(payload: EmergencyNotificationPayload): void
   if (!payload.suppressNativeNotification && isNotificationSupported() && Notification.permission === "granted") {
     const notifTitle = payload.isSimulation ? `[SIMULASI] ${payload.title}` : payload.title;
     const notifTag = payload.tag || `earthquake-${payload.id}`;
+    const iconUrl = withAppBasePath("/icons/icon-192x192.png");
+    const targetUrl = withAppBasePath(payload.onClickMap ? "/monitoring" : "/");
 
     // Prefer ServiceWorker showNotification for cross-platform compatibility (Android PWA + Desktop)
-    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    if (!isDummyClientMode() && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.ready.then((reg) => {
         reg.showNotification(notifTitle, {
           body: payload.body,
-          icon: "/icons/icon-192x192.png",
-          badge: "/icons/icon-192x192.png",
+          icon: iconUrl,
+          badge: iconUrl,
           tag: notifTag,
           requireInteraction: true,
           data: {
-            url: payload.onClickMap ? "/monitoring" : "/",
+            url: targetUrl,
           },
         }).catch(() => {
           // Fallback to window Notification constructor
           try {
             new Notification(notifTitle, {
               body: payload.body,
-              icon: "/icons/icon-192x192.png",
+              icon: iconUrl,
               tag: notifTag,
             });
           } catch {
@@ -250,7 +253,7 @@ export function triggerDesktopPopup(payload: EmergencyNotificationPayload): void
       try {
         const notification = new Notification(notifTitle, {
           body: payload.body,
-          icon: "/icons/icon-192x192.png",
+          icon: iconUrl,
           tag: notifTag,
           requireInteraction: true,
         });

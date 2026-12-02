@@ -37,6 +37,7 @@ import {
   type ClusterAggregationData,
 } from "./map-marker-icons";
 import { AhoLegend } from "./aho-legend";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface MapInnerProps {
   stores: Store[];
@@ -441,7 +442,7 @@ export default function MapInner({
     setAhoLoading(true);
     setAhoError(false);
 
-    fetch("/api/aho" + (ahoRefreshKey > 0 ? "?refresh=true" : ""), {
+    fetch(withAppBasePath("/api/aho" + (ahoRefreshKey > 0 ? "?refresh=true" : "")), {
       signal: controller.signal,
     })
       .then(async (res) => {

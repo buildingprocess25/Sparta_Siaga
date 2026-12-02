@@ -4,6 +4,7 @@ import {
   processReportApprovalOutbox,
   getApprovalOutboxStatus,
 } from "@/lib/approval-email-service";
+import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 
 /**
  * GET /api/notifications/approval-outbox
@@ -49,6 +50,15 @@ export async function GET(request: Request) {
  * Flushes/processes unprocessed items from the report approval outbox.
  */
 export async function POST(request: Request) {
+  if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
+    return NextResponse.json(
+      {
+        error: "Pemrosesan antrean outbox email persetujuan dinonaktifkan pada Ekosistem Dummy.",
+        code: "DUMMY_WORKER_DISABLED",
+      },
+      { status: 403 }
+    );
+  }
   try {
     const sessionUser = await getSessionUser(request);
     if (!sessionUser) {

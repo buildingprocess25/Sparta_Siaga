@@ -38,6 +38,7 @@ import type { Store } from "@/types/store";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 function MonitoringDeepLinkHandler() {
   const searchParams = useSearchParams();
@@ -178,12 +179,19 @@ export default function MonitoringPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/stores/sync")
+    fetch(withAppBasePath("/api/stores/sync"))
       .then((r) => (r.ok ? r.json() : null))
       .then((res) => {
         if (res?.lastSync) {
           setLastStoreUpdate(res.lastSync.completed_at || res.lastSync.started_at || null);
-          setStoreSyncSource(res.lastSync.sourceType || (res.lastSync.sync_source?.includes("GOOGLE") ? "GOOGLE_SHEETS" : "LOCAL_MASTER"));
+          setStoreSyncSource(
+            res.lastSync.sourceType ||
+              (res.source === "SPARTA_PORTAL"
+                ? "SPARTA_PORTAL"
+                : res.lastSync.sync_source?.includes("GOOGLE")
+                  ? "GOOGLE_SHEETS"
+                  : "LOCAL_MASTER")
+          );
         }
       })
       .catch((e) => console.error("[MonitoringPage] Gagal memuat status sinkronisasi toko:", e));
@@ -267,7 +275,7 @@ export default function MonitoringPage() {
     }
 
     setFacilityFetchError(false);
-    fetch(`/api/locations/facilities?${params}`, {
+    fetch(withAppBasePath(`/api/locations/facilities?${params}`), {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -348,7 +356,9 @@ export default function MonitoringPage() {
       !(Number(loc.latitude) === 0 && Number(loc.longitude) === 0) &&
       Math.abs(Number(loc.latitude)) <= 90 && Math.abs(Number(loc.longitude)) <= 180;
     const inBranch = (loc: Store) =>
-      !facilityBranch || (loc.cabang || "").toLowerCase() === facilityBranch.toLowerCase();
+      !facilityBranch ||
+      (loc.cabang || "").toLowerCase() === facilityBranch.toLowerCase() ||
+      (loc.branch_code || "").toLowerCase() === facilityBranch.toLowerCase();
     const realStores = computedStores.filter(loc => isValid(loc) && inBranch(loc));
     const dcs = locationModeStores.filter(loc =>
       isValid(loc) && loc.fr_type === "FACILITY_DC" && inBranch(loc)
@@ -362,7 +372,8 @@ export default function MonitoringPage() {
       list = list.filter(loc =>
         (loc.kode_toko || "").toLowerCase().includes(q) ||
         (loc.nama_toko || "").toLowerCase().includes(q) ||
-        (loc.cabang || "").toLowerCase().includes(q)
+        (loc.cabang || "").toLowerCase().includes(q) ||
+        (loc.branch_code || "").toLowerCase().includes(q)
       );
     }
     if (mapMode === "dc") {
@@ -575,25 +586,6 @@ export default function MonitoringPage() {
             </>
           ) : (
             <>
-              {mapMode === "store" && (
-                <Button
-                  variant={activeLayer === "aho" ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => {
-                    const next = activeLayer === "aho" ? "stores" : "aho";
-                    setActiveLayer(next);
-                    if (next !== "aho") handleCloseDetail();
-                  }}
-                  className={`h-8 text-xs gap-1.5 ${
-                    activeLayer === "aho" ? "bg-amber-600 hover:bg-amber-700 text-white font-semibold" : ""
-                  }`}
-                  title="Tampilkan persebaran tiket AHO dari SPARTA Maintenance"
-                >
-                  <Wrench className={`w-3.5 h-3.5 ${activeLayer === "aho" ? "text-white" : "text-amber-500"}`} />
-                  <span className="hidden sm:inline">Tiket AHO</span>
-                </Button>
-              )}
-
               <Button
                 variant={facilityBranch || facilityStatus || facilityMapping ? "secondary" : "outline"}
                 size="sm"
@@ -615,6 +607,9 @@ export default function MonitoringPage() {
               </Button>
             </>
           )}
+
+          {/* Visual Divider between data actions and view/panel controls */}
+          <div className="h-4 w-px bg-border mx-0.5" />
 
           {/* Mobile Kontrol Peta button */}
           <Button
@@ -804,7 +799,8 @@ export default function MonitoringPage() {
             cluster={selectedCluster}
             onClose={handleCloseDetail}
             isMobile={false}
-            currentEarthquake={latestEq}
+            locationMode={mapMode}
+            currentEarthquake={mapMode === "event" ? latestEq : null}
             activeLayer={activeLayer}
             onFlyTo={(lat, lng, zoom) => {
               setFlyToTarget({ lat, lng, zoom });
@@ -823,7 +819,8 @@ export default function MonitoringPage() {
             cluster={selectedCluster}
             onClose={handleCloseDetail}
             isMobile={true}
-            currentEarthquake={latestEq}
+            locationMode={mapMode}
+            currentEarthquake={mapMode === "event" ? latestEq : null}
             activeLayer={activeLayer}
             onFlyTo={(lat, lng, zoom) => {
               setFlyToTarget({ lat, lng, zoom });

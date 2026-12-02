@@ -29,6 +29,7 @@ import { useSiaga } from "@/components/layout/siaga-context";
 import { IncidentKpiRow } from "@/components/dashboard/incident-kpi-row";
 import { ActiveIncidentsTable } from "@/components/dashboard/active-incidents-table";
 import { MobileIncidentHome } from "@/components/mobile/mobile-incident-home";
+import { withAppBasePath } from "@/lib/app-base-path";
 
 interface CurrentUser {
   id: string;
@@ -62,7 +63,7 @@ export default function DashboardPage() {
 
   // Load Current User Profile
   useEffect(() => {
-    fetch("/api/auth/me", { cache: "no-store" })
+    fetch(withAppBasePath("/api/auth/me"), { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) return null;
         const text = await res.text();
@@ -78,7 +79,7 @@ export default function DashboardPage() {
   // Load Queue Items
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/incidents/shared-queue", { cache: "no-store", signal: controller.signal })
+    fetch(withAppBasePath("/api/incidents/shared-queue"), { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return { data: [] };
         const text = await response.text();

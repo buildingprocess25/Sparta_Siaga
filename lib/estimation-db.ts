@@ -1,4 +1,5 @@
 import { getDbPool } from "./db";
+import { isDummyEnvironmentRequested } from "./app-base-path";
 
 export type EstimationType = "SPARTA_M" | "MANTRA" | "SPARTA_B";
 export type EstimationStatus = "draft" | "submitted" | "approved" | "rejected" | "spk_issued";
@@ -18,6 +19,7 @@ export interface EstimationRecord {
 }
 
 export async function dbInitEstimationsTable() {
+  if (isDummyEnvironmentRequested()) return;
   const pool = getDbPool();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS estimations (
