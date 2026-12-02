@@ -67,3 +67,36 @@ test("master migration remains deferred until IT authorization before connecting
   assert.match(result.stderr, /Master conversion remains deferred until IT authorization and coordinated rollout/);
   assert.equal(result.stdout, "");
 });
+
+test("user stage flag releases only 018 and 020 in the offline plan", () => {
+  const run = (...args) => spawnSync(process.execPath, ["scripts/migrate-production.mjs", "--plan", ...args], { encoding: "utf8" });
+  const defaultPlan = run();
+  assert.match(defaultPlan.stdout, /DEFERRED 018_user_sync_metadata_and_sso_status\.sql/);
+  assert.match(defaultPlan.stdout, /DEFERRED 020_sparta_user_provisioning_stage\.sql/);
+  const userStage = run("--include-user-stage");
+  assert.equal(userStage.status, 0);
+  assert.match(userStage.stdout, /ELIGIBLE 018_user_sync_metadata_and_sso_status\.sql/);
+  assert.match(userStage.stdout, /ELIGIBLE 020_sparta_user_provisioning_stage\.sql/);
+  assert.match(userStage.stdout, /DEFERRED 021_sparta_master_conversion_stage\.sql/);
+});
+
+test("user stage flag still refuses 021 and master conversion before connecting", () => {
+  const env = { ...process.env, DATABASE_URL: "postgresql://test@127.0.0.1:1/unused" };
+  const through021 = spawnSync(process.execPath, ["scripts/migrate-production.mjs", "--include-user-stage", "--through=021"], { encoding: "utf8", env });
+  assert.equal(through021.status, 1);
+  assert.match(through021.stderr, /explicitly deferred/);
+  const master = spawnSync(process.execPath, ["scripts/migrate-production.mjs", "--include-user-stage", "--include-master-conversion"], { encoding: "utf8", env });
+  assert.equal(master.status, 1);
+  assert.match(master.stderr, /Master conversion remains deferred/);
+});
+
+test("user stage preflight blocks migration 020 when Portal IDs are duplicated", async () => {
+  const { verifyUserStageCompatibility, isDeferredMigration } = await import("../scripts/migrate-production.mjs");
+  const reads = [];
+  const client = (row) => ({ async query(sql) { reads.push(sql); assert.match(sql.trim(), /^SELECT/); return { rows: [row] }; } });
+  await assert.rejects(verifyUserStageCompatibility(client({ duplicate_ids: 2, affected_accounts: 4 })), /2 Portal ID\(s\) are shared by 4 accounts/);
+  assert.deepEqual(await verifyUserStageCompatibility(client({ duplicate_ids: 0, affected_accounts: 0 })), { duplicateIds: 0 });
+  assert.equal(isDeferredMigration("020_sparta_user_provisioning_stage.sql"), true);
+  assert.equal(isDeferredMigration("020_sparta_user_provisioning_stage.sql", true), false);
+  assert.equal(isDeferredMigration("021_sparta_master_conversion_stage.sql", true), true);
+});

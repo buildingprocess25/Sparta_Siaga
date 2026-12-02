@@ -90,7 +90,7 @@ Gunakan database salinan terpisah yang dapat diakses. Jangan menjalankan tes yan
 
 1. Bandingkan ID dengan ekspor portal, periksa duplikasi dan ledger migrasi, lalu uji backup/restore pada database salinan.
 2. Pertahankan `SPARTA_BRANCH_MASTER_ENABLED=false` dan sumber toko lama (`STORE_MASTER_SOURCE=sheet` jika memakai mekanisme lama).
-3. Pada database salinan saja, jalankan runner biasa. Runner menerapkan migrasi lama yang belum tercatat serta 020, dan melewati 021. Periksa ledger sebelum menerapkannya ke production.
+3. Pada database salinan dulu, jalankan runner dengan `--include-user-stage` (koreksi 2 Desember 2026: runner bawaan ternyata menunda 018 dan 020 juga). Runner menerapkan migrasi lama yang belum tercatat serta 018 dan 020, lalu melewati 021. Periksa ledger sebelum menerapkannya ke production.
 4. Siapkan `SPARTA_PROVISIONING_SECRET` SIAGA sama dengan `SPARTA_PROVISIONING_SECRET_SIAGA` di portal, minimal 32 karakter. Secret tetap berada di environment, bukan repo.
 5. Portal harus memiliki katalog role SIAGA serta provisioning URL `https://siaga.sparta-alfamart.web.id/internal/sparta/provision`. Katalog role SIAGA pada source portal yang diperiksa masih perlu diisi oleh pengelola portal.
 6. Uji satu user: grant, penetapan scope/cabang lokal, login SSO dengan ID portal, akses hanya cabangnya, lalu revoke/deactivate dan penolakan sesi lama. Pastikan cabang user lama tidak berubah akibat `user.updated`.

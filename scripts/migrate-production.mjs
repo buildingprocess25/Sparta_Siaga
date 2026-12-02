@@ -38,6 +38,19 @@ const DEFERRED_MIGRATIONS = new Set([
 ]);
 const LEGACY_COMBINED = "019_sparta_portal_master_and_provisioning.sql";
 
+/**
+ * Portal user stage (SSO + provisioning). Still deferred by default; released
+ * only with the explicit --include-user-stage flag. 019 and 021 stay blocked.
+ */
+const USER_STAGE_MIGRATIONS = new Set([
+  "018_user_sync_metadata_and_sso_status.sql",
+  "020_sparta_user_provisioning_stage.sql",
+]);
+
+function isDeferredMigration(name, includeUserStage = false) {
+  return DEFERRED_MIGRATIONS.has(name) && !(includeUserStage && USER_STAGE_MIGRATIONS.has(name));
+}
+
 function computeChecksum(content) {
   return crypto.createHash("sha256").update(content, "utf8").digest("hex");
 }
@@ -76,6 +89,7 @@ function parseCliArgs(argv) {
   let isStatusOnly = false;
   let isPlanOnly = false;
   let includeMaster = false;
+  let includeUserStage = false;
   let throughTarget = null;
   let help = false;
 
@@ -92,6 +106,8 @@ function parseCliArgs(argv) {
       isPlanOnly = true;
     } else if (arg === "--include-master-conversion") {
       includeMaster = true;
+    } else if (arg === "--include-user-stage") {
+      includeUserStage = true;
     } else if (arg === "--help" || arg === "-h") {
       help = true;
     } else if (arg.startsWith("--through=")) {
@@ -121,7 +137,8 @@ function parseCliArgs(argv) {
   return { isValidateOnly, isPreflightOnly, throughTarget, help,
     ...(isStatusOnly ? { isStatusOnly } : {}),
     ...(isPlanOnly ? { isPlanOnly } : {}),
-    ...(includeMaster ? { includeMaster } : {}) };
+    ...(includeMaster ? { includeMaster } : {}),
+    ...(includeUserStage ? { includeUserStage } : {}) };
 }
 
 function printUsage() {
@@ -137,6 +154,8 @@ Options:
   --validate-only      Validate local migration filenames, content and checksums without a database
   --plan               Show eligible and deferred migrations without a database
   --status             Read the database migration ledger without writing
+  --include-user-stage Also apply the Portal user stage (018, 020). 019 and 021 stay blocked.
+                       020 is preceded by a read-only check for duplicate Portal IDs.
   --include-master-conversion  Reserved; execution remains blocked until authorized rollout
   --preflight-only     Run read-only preflight checks against target database without applying migrations
   --help, -h           Show this help message
@@ -353,6 +372,32 @@ async function verifyReportApprovalOutboxCompatibility(client) {
   return { tableExists: true, compatible: true };
 }
 
+/**
+ * Preflight read-only check for migration 020: its UNIQUE index on
+ * users.external_user_id fails halfway when two accounts share a Portal ID.
+ * Reports counts only, never the IDs themselves.
+ */
+async function verifyUserStageCompatibility(client) {
+  console.log("[Preflight] Checking users.external_user_id for duplicate Portal IDs (read-only)...");
+  const { rows } = await client.query(`
+    SELECT COUNT(*)::int AS duplicate_ids, COALESCE(SUM(n), 0)::int AS affected_accounts
+    FROM (
+      SELECT COUNT(*) AS n FROM users
+      WHERE external_user_id IS NOT NULL AND external_user_id <> ''
+      GROUP BY external_user_id HAVING COUNT(*) > 1
+    ) d;
+  `);
+  const duplicateIds = Number(rows[0]?.duplicate_ids || 0);
+  if (duplicateIds > 0) {
+    throw new Error(
+      `[Preflight] Migration 020 would fail: ${duplicateIds} Portal ID(s) are shared by ` +
+      `${rows[0].affected_accounts} accounts. Resolve the duplicates before applying the user stage.`
+    );
+  }
+  console.log("[Preflight] Success: no duplicate Portal IDs; migration 020 can create its unique index.");
+  return { duplicateIds: 0 };
+}
+
 async function tryLoadLocalEnv() {
   if (process.env.DATABASE_URL) return;
   for (const envFile of [".env.local", ".env"]) {
@@ -429,7 +474,8 @@ export async function readMigrationStatus(client, migrations) {
 
 async function run() {
   const { isValidateOnly, isPreflightOnly, throughTarget, help,
-    isStatusOnly, isPlanOnly, includeMaster } = parseCliArgs(process.argv.slice(2));
+    isStatusOnly, isPlanOnly, includeMaster, includeUserStage } = parseCliArgs(process.argv.slice(2));
+  const deferred = (name) => isDeferredMigration(name, includeUserStage);
 
   if (help) {
     printUsage();
@@ -446,9 +492,11 @@ async function run() {
     const targetIndex = throughTarget ? findMigrationIndex(allMigrations, throughTarget) : allMigrations.length - 1;
     if (targetIndex < 0) throw new Error(`Migration target '${throughTarget}' not found.`);
     for (const m of allMigrations.slice(0, targetIndex + 1)) {
-      console.log(`${DEFERRED_MIGRATIONS.has(m.name) ? "DEFERRED" : "ELIGIBLE"} ${m.name}`);
+      console.log(`${deferred(m.name) ? "DEFERRED" : "ELIGIBLE"} ${m.name}`);
     }
-    console.log("Offline plan: pending status requires --status. Integration migrations remain deferred.");
+    console.log(includeUserStage
+      ? "Offline plan: pending status requires --status. Portal user stage (018, 020) included; 021 remains deferred."
+      : "Offline plan: pending status requires --status. Integration migrations remain deferred.");
     return;
   }
 
@@ -480,7 +528,7 @@ async function run() {
     }
 
     const matchedMigration = allMigrations[targetIndex];
-    if (DEFERRED_MIGRATIONS.has(matchedMigration.name)) {
+    if (deferred(matchedMigration.name)) {
       throw new Error(
         `Migration '${matchedMigration.name}' is explicitly deferred per migration policy ` +
         `(DO NOT EXECUTE until authorized by IT). Targeting this migration is strictly forbidden.`
@@ -495,7 +543,7 @@ async function run() {
   } else {
     // Existing/default mode: filter out deferred migrations
     targetMigrations = allMigrations.filter((m) => {
-      if (DEFERRED_MIGRATIONS.has(m.name)) {
+      if (deferred(m.name)) {
         console.warn(`[Migrations] Skipping deferred migration '${m.name}' (DO NOT EXECUTE until authorized by IT).`);
         return false;
       }
@@ -526,6 +574,7 @@ async function run() {
       await client.query("BEGIN READ ONLY");
       try {
         await verifyReportApprovalOutboxCompatibility(client);
+        if (includeUserStage) await verifyUserStageCompatibility(client);
         console.log("[Migrations] Preflight verification completed successfully.");
       } finally { await client.query("ROLLBACK"); }
     } finally {
@@ -590,11 +639,14 @@ async function run() {
     if (pending015) {
       await verifyReportApprovalOutboxCompatibility(client);
     }
+    if (pendingMigrations.some((m) => m.name.startsWith("020_"))) {
+      await verifyUserStageCompatibility(client);
+    }
 
     let appliedCount = 0;
     for (const migration of pendingMigrations) {
       // Re-verify deferred guard inside execution loop
-      if (DEFERRED_MIGRATIONS.has(migration.name)) {
+      if (deferred(migration.name)) {
         console.warn(`[Migrations] CRITICAL: Omitting deferred migration '${migration.name}'.`);
         continue;
       }
@@ -635,6 +687,9 @@ async function run() {
 
 export {
   verifyReportApprovalOutboxCompatibility,
+  verifyUserStageCompatibility,
+  isDeferredMigration,
+  USER_STAGE_MIGRATIONS,
   findMigrationIndex,
   parseCliArgs,
   loadMigrationFiles,

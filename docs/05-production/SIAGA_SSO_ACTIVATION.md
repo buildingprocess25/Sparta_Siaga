@@ -17,7 +17,7 @@ Kebutuhan backfill dan koordinasi data Portal terdokumentasi di [SIAGA_PORTAL_DA
 
 ## Penerapan
 
-1. Uji source dan migrasi tahap user di database salinan, lalu terapkan ke target operasional yang benar. Database yang diaudit belum memiliki `sso_status`; endpoint memerlukan migrasi 018 dan 020. Runner biasa tetap menunda migrasi 021. Jangan menggunakan migrasi gabungan 019.
+1. Uji source dan migrasi tahap user di database salinan, lalu terapkan ke target operasional yang benar. Database yang diaudit belum memiliki `sso_status`; endpoint memerlukan migrasi 018 dan 020. Runner bawaan menunda 018, 020, dan 021; terapkan tahap user dengan `node scripts/migrate-production.mjs --include-user-stage` (didahului `--include-user-stage --preflight-only`). Flag ini tidak membuka 021. Jangan menggunakan migrasi gabungan 019.
 2. Deploy source SIAGA. Tetapkan `SPARTA_PROVISIONING_SECRET` SIAGA sama dengan `SPARTA_PROVISIONING_SECRET_SIAGA` pada backend portal, minimal 32 karakter. Portal memerlukan `SPARTA_PROVISIONING_WORKER_ENABLED=true`. Untuk pemetaan nama cabang baru melalui alias, SIAGA memerlukan URL API dan internal key portal yang benar.
 3. Dari folder repo SIAGA, gunakan script bootstrap dengan environment **backend portal**, bukan `.env.local` SIAGA:
 

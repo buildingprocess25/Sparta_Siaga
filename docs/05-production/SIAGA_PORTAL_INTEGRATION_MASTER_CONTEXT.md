@@ -176,7 +176,15 @@ Pembagian kerja sisi Portal (keputusan 2 Desember 2026): setiap pemegang modul m
 
 **SIAGA**
 1. ~~Perbaiki perilaku pindah cabang untuk user lama~~ (selesai di `dev`, 2 Desember 2026).
-2. Uji migration `018` + `020` di database salinan; `021` tidak diperlukan untuk tahap user.
+2. Terapkan migration `018` + `020`, di database salinan dulu lalu di `siaga`; `021` tidak diperlukan untuk tahap user. Runner bawaan menunda keduanya, jadi pakai flag `--include-user-stage` (hanya membuka `018`/`020`; `019`/`021` tetap terkunci). Dijalankan admin dengan `DATABASE_URL` target di environment:
+
+   ```powershell
+   node scripts/migrate-production.mjs --status                              # baca ledger saja
+   node scripts/migrate-production.mjs --include-user-stage --preflight-only # cek read-only, termasuk duplikat ID Portal
+   node scripts/migrate-production.mjs --include-user-stage                  # terapkan 018 lalu 020
+   ```
+
+   `020` membuat index unik pada `users.external_user_id`; runner menolak menerapkannya bila ada ID Portal ganda. Kedua migration hanya menambah kolom, index, dan tabel, sehingga aman diterapkan sebelum maupun sesudah deploy kode baru. Selama belum diterapkan, receiver membalas `503 PROVISIONING_SCHEMA_NOT_READY` dan Portal mencoba ulang.
 3. Rilis `dev` ke `main` mengikuti urutan rollout, lalu set `SPARTA_PROVISIONING_SECRET`, `SPARTA_API_URL`, dan `SPARTA_LOCAL_LOGIN_TRANSITION_ENABLED` sesuai kebijakan transisi.
 
 **Portal (pemegang modul SIAGA, repo `login-sparta`)**
