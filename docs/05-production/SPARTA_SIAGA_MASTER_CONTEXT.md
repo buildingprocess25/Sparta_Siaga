@@ -8,6 +8,8 @@
 **Active Development Branch:** dev  
 **Production Branch:** main
 
+> **Pembaruan 2 Desember 2026:** baca [SIAGA_HANDOVER_2026-12-02.md](./SIAGA_HANDOVER_2026-12-02.md) lebih dulu. Integrasi user dengan Portal SPARTA (SSO + provisioning) sudah LIVE, dan seluruh isi `dev` (termasuk kode ekosistem dummy dan Service Worker v3) sudah ada di `main`. Status di §13, §16.11, §23, dan §26 yang bertentangan mengikuti dokumen handover.
+
 ---
 
 # 0. INSTRUKSI UNTUK AI YANG MENERIMA DOKUMEN INI
