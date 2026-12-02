@@ -33,5 +33,7 @@ export interface WeatherResponse {
   current: CurrentWeather;
   daily: DailyForecast[];
   lastUpdated: string;
+  /** True when Open-Meteo failed and the values are placeholders, not a forecast. */
+  isFallback?: boolean;
 }
 

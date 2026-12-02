@@ -29,7 +29,6 @@ import {
   LocationDetailPanel,
   type FacilityDetail,
   type BranchSummaryDetail,
-  type ClusterSummaryDetail,
 } from "@/components/map/location-detail-panel";
 import { LocationListSheet } from "@/components/map/location-list-sheet";
 import { EarthquakeListModal } from "@/components/disaster/earthquake-list-modal";
@@ -142,7 +141,6 @@ export default function MonitoringPage() {
   const [isLocationListOpen, setIsLocationListOpen] = useState(false);
   const [selectedFacility, setSelectedFacility] = useState<FacilityDetail | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<BranchSummaryDetail | null>(null);
-  const [selectedCluster, setSelectedCluster] = useState<ClusterSummaryDetail | null>(null);
   const [isEarthquakeModalOpen, setIsEarthquakeModalOpen] = useState(false);
   const [viewport, setViewport] = useState<{ north: number; south: number; east: number; west: number } | null>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -410,7 +408,6 @@ export default function MonitoringPage() {
     handleSelectStore(null as any);
     setSelectedFacility(null);
     setSelectedBranch(null);
-    setSelectedCluster(null);
   };
 
   const handleCloseAllSheets = () => {
@@ -484,7 +481,7 @@ export default function MonitoringPage() {
         {/* Left: Brand / Title + Controlled shadcn Tabs */}
         <div className="flex items-center gap-2.5 md:gap-3.5">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#0069a7] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow-xs">
               <MapPin className="w-4 h-4" />
             </div>
             <span className="font-semibold text-xs tracking-tight text-foreground uppercase hidden sm:inline">
@@ -497,21 +494,21 @@ export default function MonitoringPage() {
             <TabsList className="h-8 bg-muted/60 p-0.5 border border-border">
               <TabsTrigger
                 value="event"
-                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-[#0069a7] data-[state=active]:text-white"
+                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 <Activity className="w-3.5 h-3.5 mr-1" />
                 <span>Kejadian</span>
               </TabsTrigger>
               <TabsTrigger
                 value="store"
-                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-[#0069a7] data-[state=active]:text-white"
+                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 <StoreIcon className="w-3.5 h-3.5 mr-1" />
                 <span>Toko</span>
               </TabsTrigger>
               <TabsTrigger
                 value="dc"
-                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-[#0069a7] data-[state=active]:text-white"
+                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 <Building2 className="w-3.5 h-3.5 mr-1" />
                 <span>DC</span>
@@ -728,14 +725,12 @@ export default function MonitoringPage() {
             statusFilter={mapMode === "event" ? statusFilter : "all"}
             selectedStore={selectedStore}
             selectedBranch={selectedBranch}
-            selectedCluster={selectedCluster}
             onSelectStore={(store) => {
               setFilterOpen(false);
               setIsLocationListOpen(false);
               setIsEarthquakeModalOpen(false);
               setIsAffectedSheetOpen(false);
               setSelectedBranch(null);
-              setSelectedCluster(null);
               const fac = facilityByStoreId.get(store.id);
               if (fac) {
                 setSelectedFacility(fac);
@@ -751,18 +746,7 @@ export default function MonitoringPage() {
               setIsAffectedSheetOpen(false);
               handleSelectStore(null as any);
               setSelectedFacility(null);
-              setSelectedCluster(null);
               setSelectedBranch(branch);
-            }}
-            onSelectCluster={(cluster) => {
-              setFilterOpen(false);
-              setIsLocationListOpen(false);
-              setIsEarthquakeModalOpen(false);
-              setIsAffectedSheetOpen(false);
-              handleSelectStore(null as any);
-              setSelectedFacility(null);
-              setSelectedBranch(null);
-              setSelectedCluster(cluster);
             }}
             flyToTarget={flyToTarget}
             showRadar={mapMode === "event" && showRadar}
@@ -791,12 +775,11 @@ export default function MonitoringPage() {
         </div>
 
         {/* Right Contextual Detail Panel (Desktop in-workspace panel - Region G) */}
-        {!isMobile && (activeDetailStore || activeDetailFacility || selectedBranch || selectedCluster) && (
+        {!isMobile && (activeDetailStore || activeDetailFacility || selectedBranch) && (
           <LocationDetailPanel
             location={activeDetailStore}
             facility={activeDetailFacility}
             branch={selectedBranch}
-            cluster={selectedCluster}
             onClose={handleCloseDetail}
             isMobile={false}
             locationMode={mapMode}
@@ -810,13 +793,12 @@ export default function MonitoringPage() {
       </div>
 
       {/* CONTEXTUAL DETAIL SHEET (MOBILE: Non-overlapping Bottom Sheet - Region G) */}
-      {isMobile && (activeDetailStore || activeDetailFacility || selectedBranch || selectedCluster) && (
+      {isMobile && (activeDetailStore || activeDetailFacility || selectedBranch) && (
         <div data-testid="detail-fasilitas-sheet" aria-label="Detail fasilitas">
           <LocationDetailPanel
             location={activeDetailStore}
             facility={activeDetailFacility}
             branch={selectedBranch}
-            cluster={selectedCluster}
             onClose={handleCloseDetail}
             isMobile={true}
             locationMode={mapMode}
@@ -948,7 +930,7 @@ export default function MonitoringPage() {
                 </Button>
                 <Button
                   onClick={() => setFilterOpen(false)}
-                  className="h-9 text-xs bg-[#0069a7] hover:bg-[#005a8f] text-white"
+                  className="h-9 text-xs bg-primary hover:bg-primary-hover text-primary-foreground"
                 >
                   Terapkan
                 </Button>

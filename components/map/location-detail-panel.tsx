@@ -18,10 +18,11 @@ import {
   ChevronRight,
   FileText,
   Activity,
-  Layers,
   Loader2,
+  Copy,
+  Check,
 } from "lucide-react";
-import { Store as StoreType } from "@/types/store";
+import { Store as StoreType, getStoreOwnershipLabel } from "@/types/store";
 import type { AhoStoreDetailResponse } from "@/lib/maintenance-aho-db";
 import { getAhoColor } from "@/lib/aho-utils";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -31,6 +32,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { StoreWeatherSection } from "./store-weather-section";
 
 export type FacilityDetail = {
   id: string;
@@ -52,15 +54,6 @@ export interface BranchSummaryDetail {
   longitude: number;
   dangerCount?: number;
   warningCount?: number;
-  storesWithTickets?: number;
-  totalTickets?: number;
-  percentage?: number;
-}
-
-export interface ClusterSummaryDetail {
-  lat: number;
-  lng: number;
-  totalStores: number;
   storesWithTickets?: number;
   totalTickets?: number;
   percentage?: number;
@@ -90,7 +83,6 @@ interface LocationDetailPanelProps {
   location?: StoreType | null;
   facility?: FacilityDetail | null;
   branch?: BranchSummaryDetail | null;
-  cluster?: ClusterSummaryDetail | null;
   onClose: () => void;
   isMobile?: boolean;
   locationMode?: "event" | "store" | "dc";
@@ -109,7 +101,6 @@ export function LocationDetailPanel({
   location,
   facility,
   branch,
-  cluster,
   onClose,
   isMobile = false,
   locationMode = "store",
@@ -122,6 +113,21 @@ export function LocationDetailPanel({
   const [ahoData, setAhoData] = useState<AhoStoreDetailResponse | null>(null);
   const [loadingAho, setLoadingAho] = useState(false);
   const [ahoError, setAhoError] = useState<string | null>(null);
+  const [copiedCoords, setCopiedCoords] = useState(false);
+
+  useEffect(() => {
+    if (!copiedCoords) return;
+    const reset = setTimeout(() => setCopiedCoords(false), 2000);
+    return () => clearTimeout(reset);
+  }, [copiedCoords]);
+
+  const handleCopyCoordinates = () => {
+    if (!location) return;
+    navigator.clipboard
+      ?.writeText(`${location.latitude}, ${location.longitude}`)
+      .then(() => setCopiedCoords(true))
+      .catch(() => setCopiedCoords(false));
+  };
 
   useEffect(() => {
     // Only fetch AHO details for real store locations, not DC facilities
@@ -165,6 +171,9 @@ export function LocationDetailPanel({
     if (locationMode !== "event" || !location || !currentEarthquake) return null;
     const lat1 = location.latitude;
     const lon1 = location.longitude;
+    if (typeof lat1 !== "number" || typeof lon1 !== "number" || !Number.isFinite(lat1) || !Number.isFinite(lon1)) {
+      return null;
+    }
     const lat2 = currentEarthquake.latitude;
     const lon2 = currentEarthquake.longitude;
     const R = 6371; // km
@@ -188,6 +197,14 @@ export function LocationDetailPanel({
     : "Toko Alfamart";
   const branchName = facility?.branch_id || location?.cabang || "Belum dipetakan";
   const isMapped = Boolean(facility?.mapping_verified_at || (!isFacility && location?.cabang));
+  const branchCode = !isFacility ? location?.branch_code?.trim() : undefined;
+  const branchLabel =
+    branchCode && branchCode.toUpperCase() !== branchName.toUpperCase() ? `${branchName} (${branchCode})` : branchName;
+  const hasValidCoords =
+    typeof location?.latitude === "number" &&
+    typeof location?.longitude === "number" &&
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude);
 
   // Determine standardized operational terminology (antislop & SPARTA guidelines)
   const getTerminologyBadge = () => {
@@ -255,7 +272,7 @@ export function LocationDetailPanel({
       <>
         {isMobile && (
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-[1190] transition-opacity"
+            className="fixed inset-0 bg-sidebar/60 z-[1190] transition-opacity"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -304,7 +321,7 @@ export function LocationDetailPanel({
               variant="ghost"
               size="icon-xs"
               onClick={onClose}
-              className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
+              className={`${isMobile ? "size-11" : "h-7 w-7"} text-muted-foreground hover:text-foreground shrink-0`}
               aria-label="Tutup panel detail"
             >
               <X className="w-4 h-4" />
@@ -399,137 +416,6 @@ export function LocationDetailPanel({
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Cluster Summary View (When Geographic Cluster Marker is Clicked)
-  // ---------------------------------------------------------------------------
-  if (cluster) {
-    const isAho = activeLayer === "aho";
-    const ahoColor = isAho ? getAhoColor(cluster.percentage ?? 0) : null;
-
-    return (
-      <>
-        {isMobile && (
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-[1190] transition-opacity"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-        )}
-        <aside
-          onTouchStart={(e) => e.stopPropagation()}
-          onTouchMove={(e) => e.stopPropagation()}
-          onWheel={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          className={`bg-card text-card-foreground border-border z-[1200] flex flex-col min-h-0 transition-all duration-200 ${
-            isMobile
-              ? "fixed inset-x-0 bottom-0 max-h-[85vh] rounded-t-2xl border-t shadow-2xl overflow-y-auto overscroll-y-contain pb-24 animate-in slide-in-from-bottom"
-              : "w-96 md:w-[400px] h-full border-l shadow-lg shrink-0 overflow-hidden"
-          }`}
-          aria-label="Panel Detail Cluster Geografis"
-        >
-          {isMobile && (
-            <div className="w-full flex justify-center pt-2.5 pb-1">
-              <div className="w-12 h-1 bg-muted-foreground/30 rounded-full" />
-            </div>
-          )}
-
-          {/* Header */}
-          <div className="p-3.5 border-b border-border flex items-start justify-between gap-2.5 shrink-0 bg-muted/20">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap mb-1">
-                <Badge variant="outline" className="text-[10px] uppercase font-semibold gap-1">
-                  <Layers className="w-3.5 h-3.5 text-primary" />
-                  <span>Cluster Geografis</span>
-                </Badge>
-                {ahoColor && (
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded text-white ${ahoColor.bgClass}`}>
-                    {Math.round(cluster.percentage ?? 0)}%
-                  </span>
-                )}
-              </div>
-              <h2 className="text-sm font-semibold text-foreground truncate">
-                Cluster ({cluster.totalStores} Toko)
-              </h2>
-              <p className="text-xs text-muted-foreground truncate mt-0.5">
-                Pengelompokan Spasial Titik Terdekat
-              </p>
-            </div>
-
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={onClose}
-              className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
-              aria-label="Tutup panel detail"
-            >
-              <X className="w-4 h-4" />
-            </Button>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3.5 text-xs">
-            <div className="space-y-3.5">
-              <Card>
-                <CardHeader className="p-3 pb-2 flex-row items-center justify-between space-y-0">
-                  <div className="flex items-center gap-1.5">
-                    {isAho ? <Wrench className="w-3.5 h-3.5 text-amber-500" /> : <Store className="w-3.5 h-3.5 text-primary" />}
-                    <CardTitle className="text-xs">Informasi Agregasi Cluster</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-3 pt-0 space-y-2 text-xs">
-                  <div className="p-2.5 rounded-lg border border-border bg-muted/30 space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">Total Toko dalam Cluster:</span>
-                      <strong className="text-foreground font-semibold">{cluster.totalStores} Toko</strong>
-                    </div>
-
-                    {isAho && (
-                      <>
-                        <div className="flex justify-between items-center">
-                          <span className="text-muted-foreground">Toko Bertiket Aktif:</span>
-                          <strong className="text-red-500 font-bold">{cluster.storesWithTickets ?? 0} Toko</strong>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-muted-foreground">Total Tiket AHO:</span>
-                          <strong className="text-amber-500 font-bold">{cluster.totalTickets ?? 0} Tiket</strong>
-                        </div>
-                        <Separator />
-                        <div className="flex justify-between items-center pt-0.5">
-                          <span className="text-muted-foreground font-medium">Persentase:</span>
-                          <strong className={`font-mono text-sm font-bold ${ahoColor?.textClass}`}>
-                            {(cluster.percentage ?? 0).toFixed(1)}%
-                          </strong>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Coordinates */}
-              <div className="p-2.5 rounded-lg border border-border bg-muted/30 flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Koordinat Pusat Cluster:</span>
-                <span className="font-mono text-foreground font-medium">
-                  {cluster.lat.toFixed(4)}, {cluster.lng.toFixed(4)}
-                </span>
-              </div>
-
-              {/* Action Button */}
-              <div className="pt-1">
-                <Button
-                  onClick={() => onFlyTo?.(cluster.lat, cluster.lng, 13)}
-                  className="w-full text-xs h-9 justify-center gap-2"
-                >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>Perbesar Cluster Ini ke Toko Individual</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </aside>
-      </>
-    );
-  }
-
   const termBadge = getTerminologyBadge();
 
   if (!location) return null;
@@ -538,7 +424,7 @@ export function LocationDetailPanel({
     <>
       {isMobile && (
         <div
-          className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-[1190] transition-opacity"
+          className="fixed inset-0 bg-sidebar/60 z-[1190] transition-opacity"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -563,7 +449,11 @@ export function LocationDetailPanel({
         )}
 
         {/* Panel Header */}
-        <div className="p-3.5 border-b border-border flex items-start justify-between gap-2.5 shrink-0 bg-muted/20">
+        <div
+          className={`p-3.5 border-b border-border flex items-start justify-between gap-2.5 shrink-0 ${
+            isMobile ? "sticky top-0 z-10 bg-card" : "bg-muted/20"
+          }`}
+        >
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <Badge variant="outline" className="text-[10px] uppercase font-semibold gap-1">
@@ -573,12 +463,17 @@ export function LocationDetailPanel({
               <span className="text-xs font-mono text-muted-foreground font-semibold">
                 {locCode}
               </span>
+              {!isFacility && (
+                <Badge variant="secondary" className="text-[10px] uppercase font-semibold">
+                  {getStoreOwnershipLabel(location.fr_type)}
+                </Badge>
+              )}
             </div>
             <h2 className="text-sm font-semibold text-foreground truncate" title={locName}>
               {locName}
             </h2>
             <p className="text-xs text-muted-foreground truncate mt-0.5">
-              {location.alamat || (isFacility ? "Master Fasilitas Logistik" : "Jaringan Toko Alfamart")}
+              {location.alamat?.trim() || (isFacility ? "Master Fasilitas Logistik" : "Alamat belum tersedia di master toko")}
             </p>
           </div>
 
@@ -586,7 +481,7 @@ export function LocationDetailPanel({
             variant="ghost"
             size="icon-xs"
             onClick={onClose}
-            className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
+            className={`${isMobile ? "size-11" : "h-7 w-7"} text-muted-foreground hover:text-foreground shrink-0`}
             aria-label="Tutup panel detail"
           >
             <X className="w-4 h-4" />
@@ -644,16 +539,32 @@ export function LocationDetailPanel({
                   Cabang
                 </span>
                 <strong className={`block truncate ${isMapped ? "text-foreground" : "text-amber-600"}`}>
-                  {branchName}
+                  {branchLabel}
                 </strong>
               </div>
               <div className="p-2.5 rounded-lg border border-border bg-muted/30">
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block mb-0.5">
                   Koordinat
                 </span>
-                <span className="font-mono text-muted-foreground block truncate">
-                  {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)}
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-mono text-muted-foreground block truncate">
+                    {hasValidCoords
+                      ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
+                      : "Koordinat belum tersedia"}
+                  </span>
+                  {hasValidCoords && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={handleCopyCoordinates}
+                      className={`${isMobile ? "size-11" : "h-7 w-7"} shrink-0 text-muted-foreground hover:text-foreground`}
+                      aria-label="Salin koordinat"
+                      title={copiedCoords ? "Tersalin" : "Salin koordinat"}
+                    >
+                      {copiedCoords ? <Check className="w-3.5 h-3.5 text-incident-green" /> : <Copy className="w-3.5 h-3.5" />}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -816,6 +727,15 @@ export function LocationDetailPanel({
                   </p>
                 </CardContent>
               </Card>
+            )}
+
+            {!isFacility && hasValidCoords && (
+              <StoreWeatherSection
+                latitude={location.latitude}
+                longitude={location.longitude}
+                storeId={location.id}
+                storeName={location.nama_toko}
+              />
             )}
 
             {/* Facility Verification Card */}

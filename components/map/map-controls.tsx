@@ -27,6 +27,69 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Toggle } from "@/components/ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
+type BasemapId = "esri-dark" | "esri-light" | "osm";
+
+const BASEMAP_OPTIONS: ReadonlyArray<{ id: BasemapId; label: string }> = [
+  { id: "esri-dark", label: "Dark" },
+  { id: "esri-light", label: "Light" },
+  { id: "osm", label: "OSM" },
+];
+
+const SEGMENT_ITEM_CLASS =
+  "h-9 flex-1 gap-1.5 px-2 text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:font-semibold aria-pressed:shadow-xs";
+
+interface SegmentedOption<T extends string> {
+  value: T;
+  label: string;
+  icon?: React.ComponentType<{ className?: string }>;
+}
+
+// Single-choice segmented control. Clicking the active item keeps it selected.
+function SegmentedControl<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  stacked = false,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<SegmentedOption<T>>;
+  onChange: (value: T) => void;
+  stacked?: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">{label}</span>
+      <ToggleGroup
+        aria-label={label}
+        value={[value]}
+        onValueChange={(next) => {
+          if (next[0]) onChange(next[0] as T);
+        }}
+        spacing={1}
+        className="w-full rounded-lg border border-border bg-muted/50 p-1"
+      >
+        {options.map((option) => {
+          const Icon = option.icon;
+          return (
+            <ToggleGroupItem
+              key={option.value}
+              value={option.value}
+              className={`${SEGMENT_ITEM_CLASS} ${stacked ? "h-auto min-h-11 flex-col py-1.5" : ""}`}
+            >
+              {Icon && <Icon className={stacked ? "size-4" : "size-3.5"} />}
+              <span className={stacked ? "text-[10px] leading-tight" : undefined}>{option.label}</span>
+            </ToggleGroupItem>
+          );
+        })}
+      </ToggleGroup>
+    </div>
+  );
+}
 
 interface MapControlsProps {
   locationMode?: "event" | "store" | "dc";
@@ -114,8 +177,8 @@ export function MapControls({
 
   if (hidden) return null;
 
-  const isDark = theme === "dark";
   const isLocationMode = locationMode === "store" || locationMode === "dc";
+  const basemapOptions = BASEMAP_OPTIONS.map((option) => ({ value: option.id, label: option.label }));
 
   // Reusable body of controls according to active mode
   const renderControlContent = () => (
@@ -127,70 +190,18 @@ export function MapControls({
         <>
           {/* Mode Toko: Pilihan Sub-Layer (Standar vs Tiket AHO) */}
           {locationMode === "store" && (
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                Pilihan Layer Toko
-              </label>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-muted/50 border border-border">
-                <button
-                  type="button"
-                  onClick={() => onLayerChange?.("stores")}
-                  aria-pressed={activeLayer !== "aho"}
-                  className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all text-center flex items-center justify-center gap-1.5 min-h-[32px] ${
-                    activeLayer !== "aho"
-                      ? "bg-primary text-primary-foreground shadow-xs font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                  }`}
-                >
-                  <Store className="w-3.5 h-3.5 shrink-0" />
-                  <span>Standar</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onLayerChange?.("aho")}
-                  aria-pressed={activeLayer === "aho"}
-                  className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all text-center flex items-center justify-center gap-1.5 min-h-[32px] ${
-                    activeLayer === "aho"
-                      ? "bg-amber-600 text-white shadow-xs font-semibold"
-                      : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                  }`}
-                >
-                  <Wrench className="w-3.5 h-3.5 shrink-0" />
-                  <span>Tiket AHO</span>
-                </button>
-              </div>
-            </div>
+            <SegmentedControl
+              label="Pilihan Layer Toko"
+              value={activeLayer === "aho" ? "aho" : "stores"}
+              options={[
+                { value: "stores", label: "Standar", icon: Store },
+                { value: "aho", label: "Tiket AHO", icon: Wrench },
+              ]}
+              onChange={(layer) => onLayerChange?.(layer)}
+            />
           )}
 
-          {/* Basemap Selection */}
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Pilihan Basemap
-            </label>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-muted/50 border border-border">
-              {[
-                { id: "esri-dark", label: "Dark" },
-                { id: "esri-light", label: "Light" },
-                { id: "osm", label: "OSM" },
-              ].map((b) => {
-                const isSelected = basemap === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    onClick={() => onChangeBasemap(b.id as "esri-dark" | "esri-light" | "osm")}
-                    aria-pressed={isSelected}
-                    className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all text-center min-h-[30px] ${
-                      isSelected
-                        ? "bg-primary text-primary-foreground shadow-xs font-semibold"
-                        : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                    }`}
-                  >
-                    {b.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SegmentedControl label="Pilihan Basemap" value={basemap} options={basemapOptions} onChange={onChangeBasemap} />
 
           <Separator />
 
@@ -259,141 +270,56 @@ export function MapControls({
           )}
 
           {/* Layer Tampilan: Semua, Gempa, Banjir, Toko (AHO strictly removed) */}
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Layer Tampilan
-            </label>
-            <div className="grid grid-cols-4 gap-1">
-              {[
-                { id: "all", label: "Semua", icon: Globe2 },
-                { id: "earthquake", label: "Gempa", icon: Activity },
-                { id: "flood", label: "Banjir", icon: Waves },
-                { id: "stores", label: "Toko", icon: Store },
-              ].map((layer) => {
-                const isActive = activeLayer === layer.id;
-                const LayerIcon = layer.icon;
-                return (
-                  <button
-                    key={layer.id}
-                    onClick={() =>
-                      onLayerChange?.(layer.id as "all" | "earthquake" | "stores" | "flood")
-                    }
-                    aria-pressed={isActive}
-                    className={`py-2 px-1 rounded-lg border text-center transition-all flex flex-col items-center justify-center gap-1 min-h-[44px] ${
-                      isActive
-                        ? "bg-primary text-primary-foreground border-primary shadow-xs font-semibold"
-                        : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                    }`}
-                  >
-                    <LayerIcon className="h-4 w-4" />
-                    <span className="text-[10px] leading-tight">{layer.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SegmentedControl
+            label="Layer Tampilan"
+            value={(["all", "earthquake", "flood", "stores"] as const).find((id) => id === activeLayer) ?? "all"}
+            options={[
+              { value: "all", label: "Semua", icon: Globe2 },
+              { value: "earthquake", label: "Gempa", icon: Activity },
+              { value: "flood", label: "Banjir", icon: Waves },
+              { value: "stores", label: "Toko", icon: Store },
+            ]}
+            onChange={(layer) => onLayerChange?.(layer)}
+            stacked
+          />
 
-          {/* Periode Gempa: Only rendered when viewing earthquakes/all */}
           {(activeLayer === "all" || activeLayer === "earthquake") && (
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                Periode Gempa
-              </label>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-muted/50 border border-border">
-                <button
-                  type="button"
-                  onClick={() => onChangeMapTimeFilter?.("24h")}
-                  aria-pressed={mapTimeFilter === "24h"}
-                  className={`py-1.5 px-3 rounded-md text-xs font-semibold transition-all text-center min-h-[30px] ${
-                    mapTimeFilter === "24h"
-                      ? "bg-amber-600 text-white shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                  }`}
-                >
-                  24 Jam
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeMapTimeFilter?.("3d")}
-                  aria-pressed={mapTimeFilter === "3d"}
-                  className={`py-1.5 px-3 rounded-md text-xs font-semibold transition-all text-center min-h-[30px] ${
-                    mapTimeFilter === "3d"
-                      ? "bg-primary text-primary-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                  }`}
-                >
-                  3 Hari
-                </button>
-              </div>
-            </div>
+            <SegmentedControl
+              label="Periode Gempa"
+              value={mapTimeFilter}
+              options={[
+                { value: "24h", label: "24 Jam" },
+                { value: "3d", label: "3 Hari" },
+              ]}
+              onChange={(filter) => onChangeMapTimeFilter?.(filter)}
+            />
           )}
 
-          {/* Overlay Toggles: Zona Krisis & Radar Cuaca */}
           <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleIncidentOnly}
-              aria-pressed={incidentOnly}
-              className={`py-2 px-2.5 rounded-lg border text-center font-medium text-xs flex items-center justify-center gap-1.5 transition-all min-h-[36px] ${
-                incidentOnly
-                  ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/40 font-semibold"
-                  : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/50"
-              }`}
-              title={incidentOnly ? "Mode krisis aktif" : "Filter toko di zona bencana"}
+            <Toggle
+              variant="outline"
+              pressed={incidentOnly}
+              onPressedChange={() => onToggleIncidentOnly()}
+              title={incidentOnly ? "Zona krisis aktif: hanya toko di zona bencana" : "Tampilkan hanya toko di zona bencana"}
+              className="h-9 gap-1.5 text-xs aria-pressed:border-incident-red/40 aria-pressed:bg-incident-red/10 aria-pressed:text-incident-red aria-pressed:font-semibold"
             >
-              {incidentOnly ? (
-                <Eye className="w-3.5 h-3.5 shrink-0 text-red-500" />
-              ) : (
-                <EyeOff className="w-3.5 h-3.5 shrink-0 opacity-70" />
-              )}
+              {incidentOnly ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5 opacity-70" />}
               <span>Zona Krisis</span>
-            </button>
+            </Toggle>
 
-            <button
-              type="button"
-              onClick={onToggleRadar}
-              aria-pressed={showRadar}
-              className={`py-2 px-2.5 rounded-lg border text-center font-medium text-xs flex items-center justify-center gap-1.5 transition-all min-h-[36px] ${
-                showRadar
-                  ? "bg-primary/15 text-primary border-primary/40 font-semibold"
-                  : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/50"
-              }`}
-              title="Toggle Radar Doppler BMKG RainViewer"
+            <Toggle
+              variant="outline"
+              pressed={showRadar}
+              onPressedChange={() => onToggleRadar?.()}
+              title={showRadar ? "Radar cuaca aktif" : "Tampilkan radar cuaca RainViewer"}
+              className="h-9 gap-1.5 text-xs aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:font-semibold"
             >
-              <CloudRain className={`w-3.5 h-3.5 shrink-0 ${showRadar ? "text-primary" : ""}`} />
+              <CloudRain className="size-3.5" />
               <span>Radar Cuaca</span>
-            </button>
+            </Toggle>
           </div>
 
-          {/* Basemap Selection */}
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Pilihan Basemap
-            </label>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-muted/50 border border-border">
-              {[
-                { id: "esri-dark", label: "Dark" },
-                { id: "esri-light", label: "Light" },
-                { id: "osm", label: "OSM" },
-              ].map((b) => {
-                const isSelected = basemap === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    onClick={() => onChangeBasemap(b.id as "esri-dark" | "esri-light" | "osm")}
-                    aria-pressed={isSelected}
-                    className={`py-1.5 px-2 rounded-md text-xs font-medium transition-all text-center min-h-[30px] ${
-                      isSelected
-                        ? "bg-primary text-primary-foreground shadow-xs font-semibold"
-                        : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                    }`}
-                  >
-                    {b.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SegmentedControl label="Pilihan Basemap" value={basemap} options={basemapOptions} onChange={onChangeBasemap} />
 
           <Separator />
 
@@ -486,7 +412,7 @@ export function MapControls({
         >
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-sidebar/60 transition-opacity"
             onClick={onCloseMobileSheet}
           />
 
@@ -516,7 +442,7 @@ export function MapControls({
                 variant="ghost"
                 size="icon-sm"
                 onClick={onCloseMobileSheet}
-                className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                className="size-11 text-muted-foreground hover:text-foreground"
                 aria-label="Tutup Kontrol Peta"
               >
                 <X className="w-4 h-4" />

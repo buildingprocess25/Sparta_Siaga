@@ -18,10 +18,11 @@ function gridPayload(mmi = 6.2) {
 const grid = (mmi = 6.2, id = earthquake.id) => ({ provider: "BMKG" as const, grid: parseShakeMapCovJson(gridPayload(mmi), { eventId: id, sourceProvider: "BMKG" }) });
 
 function transactionDouble() {
-  let data = { metadata: {} as any, reports: [] as any[], notifications: [] as any[], grids: [] as any[], audits: [] as any[] };
+  let data = { metadata: {} as any, reports: [] as any[], notifications: [] as any[], grids: [] as any[], audits: [] as any[], reconciliation: [] as any[] };
   let queue = Promise.resolve();
   let failReport = "";
   let failNotification = false;
+  let ambiguousManual = "";
   async function run(state: typeof data, sql: string, args: any[] = []): Promise<{ rows: any[] }> {
     const q = sql.trim().replace(/\s+/g, " ").toUpperCase();
     if (q.startsWith("SELECT RAW_METADATA")) return { rows: [{ raw_metadata: structuredClone(state.metadata) }] };
@@ -33,7 +34,13 @@ function transactionDouble() {
       return { rows: [record] };
     }
     if (q.startsWith("INSERT INTO EARTHQUAKE_FACILITY_INTENSITIES")) { state.audits.push(args); return { rows: [] }; }
-    if (q.includes("FROM INCIDENTS") && q.includes("REPORT_ORIGIN = 'MANUAL'")) return { rows: [] };
+    if (q.includes("FROM INCIDENTS") && q.includes("REPORT_ORIGIN = 'MANUAL'")) {
+      return { rows: ambiguousManual && args[3] === ambiguousManual ? [{ id: "MAN-1" }, { id: "MAN-2" }] : [] };
+    }
+    if (q.startsWith("INSERT INTO EARTHQUAKE_RECONCILIATION_CASES")) {
+      state.reconciliation.push({ incident: args[0], event: args[1], location: args[3] });
+      return { rows: [] };
+    }
     if (q.includes("FROM INCIDENTS")) return { rows: state.reports.filter((r) => r.event === args[0] && r.location === args[2]) };
     if (q.startsWith("INSERT INTO INCIDENTS")) {
       if (failReport === args[5]) { failReport = ""; throw new Error("Injected report failure"); }
@@ -70,7 +77,7 @@ function transactionDouble() {
       };
     },
   } as unknown as Pool;
-  return { pool, state: () => data, failReportOnce: (code: string) => { failReport = code; }, failNotificationOnce: () => { failNotification = true; } };
+  return { pool, state: () => data, failReportOnce: (code: string) => { failReport = code; }, failNotificationOnce: () => { failNotification = true; }, ambiguousManualFor: (code: string) => { ambiguousManual = code; } };
 }
 
 test("receipt deadline survives process-memory reset and origin-time updates", async () => {
@@ -121,6 +128,72 @@ test("concurrent workers finalize once; restart and database-loaded late MMI can
   assert.equal(result.isDuplicateSuppressed, true);
   assert.equal(db.state().reports.length, 2);
   assert.ok(db.state().audits.length > 0);
+});
+
+test("a store with several manual reports does not block the event for other stores and branches", async () => {
+  const db = transactionDouble(); db.ambiguousManualFor("A");
+  const result = await execute({ earthquake, stores, officialGrids: [grid()], currentTime: at(1), dbPool: db.pool });
+  assert.equal(result.createdInspectionReports, 1);
+  assert.deepEqual(db.state().reports.map((r) => r.location), ["B"]);
+  assert.equal(db.state().notifications.length, 1);
+  assert.deepEqual(result.reconciliationRequiredStores, ["A"]);
+  assert.deepEqual(db.state().reconciliation.map((c) => [c.incident, c.location]), [["MAN-1", "A"], ["MAN-2", "A"]]);
+  assert.equal(db.state().metadata.v1_mmi_workflow.status, "FINALIZED");
+});
+
+function pushRecorder(fail = false) {
+  const calls: Array<{ branch: string; eventId: string; title: string; body: string; priorityStoresCount?: number }> = [];
+  const dispatchPush = async (args: { branch: string; eventId: string; title: string; body: string; priorityStoresCount?: number }) => {
+    calls.push(args);
+    if (fail) throw new Error("Injected push failure");
+    return undefined;
+  };
+  return { calls, dispatchPush };
+}
+
+test("finalizing the event sends one push per affected branch after the package is saved", async () => {
+  const db = transactionDouble();
+  const push = pushRecorder();
+  const twoBranches = [store("A", 0.1), { ...store("B", 0.2), cabang: "OTHER" }];
+  await execute({ earthquake, stores: twoBranches, officialGrids: [grid()], currentTime: at(1), dbPool: db.pool, dispatchPush: push.dispatchPush });
+  assert.deepEqual(push.calls.map((c) => [c.branch, c.eventId, c.priorityStoresCount]).sort(), [["OTHER", earthquake.id, 1], ["TEST", earthquake.id, 1]]);
+  assert.match(push.calls[0].title, /Pemeriksaan gempa M 5\.3/);
+  assert.equal(db.state().notifications.length, 2);
+});
+
+test("a repeat run of a finalized event sends no second push", async () => {
+  const db = transactionDouble();
+  const push = pushRecorder();
+  const p = { earthquake, stores, officialGrids: [grid()], currentTime: at(1), dbPool: db.pool, dispatchPush: push.dispatchPush };
+  await execute(p);
+  await execute(p);
+  assert.equal(push.calls.length, 1);
+});
+
+test("no push while the decision is still waiting, and none when nothing qualifies", async () => {
+  const db = transactionDouble();
+  const push = pushRecorder();
+  await execute({ earthquake, stores, officialGrids: [], currentTime: at(1), dbPool: db.pool, dispatchPush: push.dispatchPush });
+  assert.equal(push.calls.length, 0);
+  const empty = transactionDouble();
+  await execute({ earthquake, stores: [store("OUTSIDE", 0.7)], officialGrids: [], currentTime: at(11), windowStartedAt: t0, dbPool: empty.pool, dispatchPush: push.dispatchPush });
+  assert.equal(push.calls.length, 0);
+});
+
+test("a failed push never rolls back the saved reports and notifications", async () => {
+  const db = transactionDouble();
+  const push = pushRecorder(true);
+  const result = await execute({ earthquake, stores, officialGrids: [grid()], currentTime: at(1), dbPool: db.pool, dispatchPush: push.dispatchPush });
+  assert.equal(result.createdInspectionReports, 2);
+  assert.equal(db.state().notifications.length, 1);
+  assert.equal(db.state().metadata.v1_mmi_workflow.status, "FINALIZED");
+});
+
+test("suppressWebPush skips the push even when a dispatcher is given", async () => {
+  const db = transactionDouble();
+  const push = pushRecorder();
+  await execute({ earthquake, stores, officialGrids: [grid()], currentTime: at(1), dbPool: db.pool, dispatchPush: push.dispatchPush, suppressWebPush: true });
+  assert.equal(push.calls.length, 0);
 });
 
 test("mismatched grid cannot qualify a store, and empty decision creates no notifications", async () => {

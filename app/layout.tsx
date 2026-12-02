@@ -3,12 +3,13 @@ import { Toaster } from "sonner";
 import { PwaRegister, DummySwUpdateNudge } from "@/components/pwa/pwa-register";
 import { TooltipProvider } from "@/components/ui/tooltip"
 import "./globals.css";
-import { Inter } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import { cn } from "@/lib/utils";
 import { isDummyEnvironment } from "@/lib/environment-policy";
 import { withAppBasePath } from "@/lib/app-base-path";
 
-const inter = Inter({subsets:['latin'],variable:'--font-sans'});
+const geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans" });
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
 export const viewport: Viewport = {
   themeColor: "#123B6D",
@@ -46,7 +47,7 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={cn("font-sans", inter.variable)}
+      className={cn("font-sans", geistSans.variable, geistMono.variable)}
       data-sparta-env={isDummy ? "dummy" : undefined}
     >
       <head>

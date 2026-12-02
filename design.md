@@ -46,6 +46,34 @@ Aturan tema
   Token incident-_, aho-_, status-_ Visual indikator domain Siaga Semantik Siaga
 
 Nilai hex/OKLCH harus diisi berdasarkan audit source code dan persetujuan desain Siaga. Jangan melakukan migrasi warna ke Maintenance secara implisit.
+
+Nilai yang ditetapkan (2 Desember 2026, sumber: `app/globals.css`; semua pasangan teks lolos WCAG AA dengan `contrast-check.py`):
+
+| Token | Light | Dark |
+|---|---|---|
+| `--primary` / `--ring` | `#1D5AA6` | `#5b9bea` |
+| `--primary-hover` / `--primary-active` | `#184d8f` / `#134078` | `#77aef0` / `#93c0f4` |
+| `--primary-foreground` | `#ffffff` | `#0b1626` |
+| `--background` | `#f5f7fa` | `#0f1b2d` |
+| `--card` / `--popover` | `#ffffff` | `#16233a` |
+| `--foreground` | `#14213a` | `#e6edf7` |
+| `--muted` | `#eef2f7` | `#1d2e4a` |
+| `--muted-foreground` | `#5a6a80` | `#9fb0c8` |
+| `--accent` / `--secondary` | `#EAF2FB` | `#1d2e4a` |
+| `--border` / `--input` | `#e2e8f0` / `#d5dde8` | `#2a3b57` / `#34486a` |
+| `--destructive` (hapus/batal saja) | `#b42318` | `#f87171` |
+| `--sidebar` | `#123B6D` | `#0b1626` |
+| `--sidebar-primary` (item aktif) | `#1D5AA6` | `#1D5AA6` |
+| `--sidebar-accent` (hover) | `#1a4a85` | `#16233a` |
+| `--brand-yellow` (aksen kecil) | `#F6C800` | `#F6C800` |
+| `--brand-red` | `#D9272E` | `#D9272E` |
+| `--incident-red` / `-amber` / `-green` | `#c81e1e` / `#b45309` / `#047857` | `#f87171` / `#fbbf24` / `#34d399` |
+| `--status-approved-bg/-fg` | `#d1fae5` / `#065f46` | `#064e3b` / `#a7f3d0` |
+| `--status-rejected-bg/-fg` | `#fee2e2` / `#991b1b` | `#7f1d1d` / `#fecaca` |
+| `--status-revision-bg/-fg` | `#fef3c7` / `#92400e` | `#78350f` / `#fde68a` |
+| `--status-submitted-bg/-fg` | `#dbeafe` / `#1e40af` | `#1e3a8a` / `#bfdbfe` |
+
+Tipografi: Geist (`--font-sans`) dan Geist Mono (`--font-mono`). Skala tersedia sebagai kelas Tailwind `text-display` (24px/600), `text-headline` (18px/600), `text-title` (15px/500), `text-body` (14px/400), `text-label` (12px/500).
 Semantik warna
 
 - Warna gempa/bencana mengikuti aturan dan legendanya sendiri.

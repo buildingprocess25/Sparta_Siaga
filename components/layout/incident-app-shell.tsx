@@ -316,7 +316,7 @@ export function IncidentAppShell({
       <aside 
         className={`hidden lg:flex flex-col shrink-0 border-r-0 z-30 transition-all duration-300 ${
           isSidebarCollapsed ? "w-20" : "w-[260px]"
-        } bg-[#123B6D] text-white shadow-lg`}
+        } bg-sidebar text-sidebar-foreground shadow-lg`}
       >
         {/* Brand Header */}
         <div className={`flex flex-col justify-center py-4 shrink-0 border-b border-white/10 ${isSidebarCollapsed ? "items-center px-2" : "px-5"}`}>
@@ -345,7 +345,7 @@ export function IncidentAppShell({
               <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
                 <Image src={withAppBasePath("/brand/alfamart_logo.png")} alt="Alfamart" width={80} height={26} className="h-6 w-auto object-contain" />
                 {isDummyMode ? (
-                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-950 bg-[#F6C800] px-1.5 py-0.5 rounded">
+                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-950 bg-brand-yellow px-1.5 py-0.5 rounded">
                     EKOSISTEM DUMMY
                   </span>
                 ) : (
@@ -374,7 +374,7 @@ export function IncidentAppShell({
           {navGroups.map((group, gIdx) => (
             <div key={gIdx} className="space-y-1.5">
               {!isSidebarCollapsed && (
-                <div className="text-[10px] uppercase font-bold tracking-wider text-[#EAF2FB]/50 mb-2 px-2">
+                <div className="text-[10px] uppercase font-bold tracking-wider text-sidebar-foreground/60 mb-2 px-2">
                   {group.title}
                 </div>
               )}
@@ -388,23 +388,23 @@ export function IncidentAppShell({
                     title={isSidebarCollapsed ? item.label : undefined}
                     className={`w-full relative flex items-center ${isSidebarCollapsed ? "justify-center px-0 py-3 rounded-xl" : "justify-between px-4 py-2.5 rounded-lg"} text-sm font-medium transition-all ${
                       isActive
-                        ? "bg-[#1D5AA6] text-white shadow-sm border border-white/10"
+                        ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm border border-white/10"
                         : "text-blue-100 hover:bg-white/10 hover:text-white border border-transparent"
                     }`}
                   >
                     <div className={`flex items-center ${isSidebarCollapsed ? "justify-center" : "gap-3"}`}>
-                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#F6C800]" : "text-blue-200"}`} />
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-brand-yellow" : "text-blue-200"}`} />
                       {!isSidebarCollapsed && <span className="whitespace-nowrap font-medium">{item.label}</span>}
                     </div>
                     {!isSidebarCollapsed && item.badge && (
                       <span
-                        className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-[#D9272E] text-white"
+                        className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-brand-red text-white"
                       >
                         {item.badge}
                       </span>
                     )}
                     {isSidebarCollapsed && item.badge && (
-                      <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#D9272E]" />
+                      <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-brand-red" />
                     )}
                   </Link>
                 );
@@ -435,7 +435,7 @@ export function IncidentAppShell({
                   className="w-9 h-9 rounded-full object-cover border-2 border-white/20 shrink-0"
                 />
               ) : (
-                <div className="w-9 h-9 rounded-full bg-[#1D5AA6] text-white flex items-center justify-center font-bold text-xs shrink-0 border-2 border-white/20 shadow-xs">
+                <div className="w-9 h-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center font-bold text-xs shrink-0 border-2 border-white/20 shadow-xs">
                   {identity?.name ? identity.name.charAt(0).toUpperCase() : "U"}
                 </div>
               )}
@@ -472,12 +472,12 @@ export function IncidentAppShell({
                 {identity?.avatarUrl ? (
                   <img src={withAppBasePath(identity.avatarUrl)} alt="Avatar" className="w-12 h-12 rounded-full object-cover border-2 border-white dark:border-slate-700 shadow-sm shrink-0" />
                 ) : (
-                  <div className="w-12 h-12 rounded-full bg-[#1D5AA6] text-white flex items-center justify-center font-bold text-lg shrink-0 shadow-sm border-2 border-white dark:border-slate-700">
+                  <div className="w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-lg shrink-0 shadow-sm border-2 border-white dark:border-slate-700">
                     {identity?.name ? identity.name.charAt(0).toUpperCase() : "U"}
                   </div>
                 )}
                 <div className="overflow-hidden min-w-0">
-                  <div className="font-bold text-sm text-[#1D5AA6] dark:text-blue-400 truncate">{identity ? identity.name : "Memuat..."}</div>
+                  <div className="font-bold text-sm text-primary truncate">{identity ? identity.name : "Memuat..."}</div>
                   <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">{identity?.nik || "-"}</div>
                   <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 mt-1 truncate">
                     {getRoleSubtitle(identity)}
@@ -559,10 +559,10 @@ export function IncidentAppShell({
           <div
             role="status"
             aria-label="Penanda Ekosistem Dummy"
-            className="bg-[#F6C800] text-slate-950 px-3.5 py-1.5 text-xs font-bold flex items-center justify-between border-b border-amber-600 shrink-0 z-50"
+            className="bg-brand-yellow text-slate-950 px-3.5 py-1.5 text-xs font-bold flex items-center justify-between border-b border-amber-600 shrink-0 z-50"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-950 text-[#F6C800] text-[10px] font-black tracking-wider shrink-0">
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-950 text-brand-yellow text-[10px] font-black tracking-wider shrink-0">
                 EKOSISTEM DUMMY
               </span>
               <span className="truncate">
@@ -621,7 +621,7 @@ export function IncidentAppShell({
 
               {/* Desktop Breadcrumbs (SPARTA Enterprise Style) */}
               <div className="hidden xl:flex items-center gap-2 text-xs shrink-0">
-                <span className="font-bold text-[#123B6D] dark:text-blue-400">SPARTA SIAGA</span>
+                <span className="font-bold text-sidebar dark:text-primary">SPARTA SIAGA</span>
                 <span className="text-slate-300 dark:text-slate-600">/</span>
                 <span className="text-slate-800 dark:text-slate-200 font-semibold">{pageTitle}</span>
               </div>
@@ -664,7 +664,7 @@ export function IncidentAppShell({
                       window.dispatchEvent(event);
                     }
                   }}
-                  className="hidden lg:flex items-center gap-2 px-3.5 py-2 bg-[#1D5AA6] hover:bg-[#123B6D] text-white text-xs font-semibold rounded-lg shadow-sm transition-colors min-h-[38px]"
+                  className="hidden lg:flex items-center gap-2 px-3.5 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold rounded-lg shadow-sm transition-colors min-h-[38px]"
                 >
                   <ClipboardList className="w-4 h-4" />
                   <span>Buat Laporan</span>
@@ -702,7 +702,7 @@ export function IncidentAppShell({
             isMonitoringPage
               ? "p-0 m-0 w-full h-full overflow-hidden pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pb-0"
               : `overflow-y-auto pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:pb-6 lg:px-5 ${
-                  isDark ? "bg-slate-900" : "bg-[#f5f7fa]"
+                  isDark ? "bg-slate-900" : "bg-background"
                 }`
           }`}
         >
@@ -725,7 +725,7 @@ export function IncidentAppShell({
             href="/"
             className={`flex flex-col items-center justify-center gap-1 py-1 px-2.5 rounded-xl text-[10px] font-semibold transition-colors min-h-[44px] min-w-[52px] ${
               pathname === "/"
-                ? "text-[#1D5AA6] dark:text-blue-400 font-bold"
+                ? "text-primary font-bold"
                 : isDark
                 ? "text-slate-400 hover:text-white"
                 : "text-slate-500 hover:text-slate-900"
@@ -739,7 +739,7 @@ export function IncidentAppShell({
             href="/reports"
             className={`flex flex-col items-center justify-center gap-1 py-1 px-2.5 rounded-xl text-[10px] font-semibold transition-colors min-h-[44px] min-w-[52px] ${
               pathname === "/reports"
-                ? "text-[#1D5AA6] dark:text-blue-400 font-bold"
+                ? "text-primary font-bold"
                 : isDark
                 ? "text-slate-400 hover:text-white"
                 : "text-slate-500 hover:text-slate-900"
@@ -753,7 +753,7 @@ export function IncidentAppShell({
             href="/monitoring"
             className={`flex flex-col items-center justify-center gap-1 py-1 px-2.5 rounded-xl text-[10px] font-semibold transition-colors relative min-h-[44px] min-w-[52px] ${
               pathname.startsWith("/monitoring")
-                ? "text-[#1D5AA6] dark:text-blue-400 font-bold"
+                ? "text-primary font-bold"
                 : isDark
                 ? "text-slate-400 hover:text-white"
                 : "text-slate-500 hover:text-slate-900"
@@ -770,7 +770,7 @@ export function IncidentAppShell({
             href="/alerts"
             className={`flex flex-col items-center justify-center gap-1 py-1 px-2.5 rounded-xl text-[10px] font-semibold transition-colors min-h-[44px] min-w-[52px] ${
               pathname.startsWith("/alerts")
-                ? "text-[#1D5AA6] dark:text-blue-400 font-bold"
+                ? "text-primary font-bold"
                 : isDark
                 ? "text-slate-400 hover:text-white"
                 : "text-slate-500 hover:text-slate-900"
@@ -785,7 +785,7 @@ export function IncidentAppShell({
             onClick={() => setIsMoreSheetOpen(true)}
             className={`flex flex-col items-center justify-center gap-1 py-1 px-2.5 rounded-xl text-[10px] font-semibold transition-colors min-h-[44px] min-w-[52px] ${
               isMoreSheetOpen || pathname.startsWith("/alerts") || pathname.startsWith("/reports/history") || pathname.startsWith("/settings") || pathname.startsWith("/admin")
-                ? "text-[#1D5AA6] dark:text-blue-400 font-bold"
+                ? "text-primary font-bold"
                 : isDark
                 ? "text-slate-400 hover:text-white"
                 : "text-slate-500 hover:text-slate-900"
@@ -844,7 +844,7 @@ export function IncidentAppShell({
             {/* Current User Info Card */}
             {identity && (
               <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-[#1D5AA6] text-white flex items-center justify-center font-bold text-sm shrink-0">
+                <div className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">
                   {identity.name ? identity.name.charAt(0).toUpperCase() : "U"}
                 </div>
                 <div className="min-w-0 flex-1">

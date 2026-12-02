@@ -38,6 +38,7 @@ import {
 } from "./map-marker-icons";
 import { AhoLegend } from "./aho-legend";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { getClusterZoomTarget, type ClusterZoomTarget } from "@/lib/map/cluster-zoom";
 
 interface MapInnerProps {
   stores: Store[];
@@ -49,9 +50,7 @@ interface MapInnerProps {
   selectedStore: Store | null;
   onSelectStore: (store: Store) => void;
   onSelectBranch?: (branch: BranchAggregationData) => void;
-  onSelectCluster?: (cluster: ClusterAggregationData) => void;
   selectedBranch?: BranchAggregationData | null;
-  selectedCluster?: ClusterAggregationData | null;
   flyToTarget: { lat: number; lng: number; zoom?: number } | null;
   showRadar?: boolean;
   radarTileUrl?: string;
@@ -73,10 +72,17 @@ function MapFlyController({
   useEffect(() => {
     if (target) {
       const targetZoom = Math.min(target.zoom || 13, map.getMaxZoom());
-      map.flyTo([target.lat, target.lng], targetZoom, {
-        duration: 1.5,
-        easeLinearity: 0.25,
-      });
+      const reduceMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (reduceMotion) {
+        map.setView([target.lat, target.lng], targetZoom, { animate: false });
+      } else {
+        map.flyTo([target.lat, target.lng], targetZoom, {
+          duration: 1.5,
+          easeLinearity: 0.25,
+        });
+      }
     }
   }, [target, map]);
 
@@ -85,6 +91,37 @@ function MapFlyController({
       (window as any).__SPARTA_MAP__ = map;
     }
   }, [map]);
+
+  return null;
+}
+
+// Zooms into a clicked cluster. Always goes at least one level deeper so a click is never a no-op.
+function ClusterZoomController({ target }: { target: ClusterZoomTarget | null }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!target) return;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const maxZoom = map.getMaxZoom();
+    let center: L.LatLngExpression;
+    let zoom: number;
+    if (target.kind === "bounds") {
+      const bounds = L.latLngBounds(target.bounds);
+      center = bounds.getCenter();
+      zoom = map.getBoundsZoom(bounds, false, L.point(48, 48));
+    } else {
+      center = [target.lat, target.lng];
+      zoom = target.zoom;
+    }
+    zoom = Math.min(Math.max(zoom, map.getZoom() + 1), maxZoom);
+    if (reduceMotion) {
+      map.setView(center, zoom, { animate: false });
+    } else {
+      map.flyTo(center, zoom, { duration: 0.6 });
+    }
+  }, [target, map]);
 
   return null;
 }
@@ -395,9 +432,7 @@ export default function MapInner({
   selectedStore,
   onSelectStore,
   onSelectBranch,
-  onSelectCluster,
   selectedBranch,
-  selectedCluster,
   flyToTarget,
   showRadar = false,
   radarTileUrl,
@@ -409,6 +444,7 @@ export default function MapInner({
 }: MapInnerProps) {
   const isDark = theme === "dark";
   const [currentZoom, setCurrentZoom] = useState(5);
+  const [clusterZoomTarget, setClusterZoomTarget] = useState<ClusterZoomTarget | null>(null);
   const [mapBounds, setMapBounds] = useState<L.LatLngBounds | null>(null);
 
   const handleBoundsChange = React.useCallback((bounds: L.LatLngBounds) => {
@@ -818,6 +854,7 @@ export default function MapInner({
         preferCanvas={true}
       >
         <BasemapZoomSync maxZoom={mapMaxZoom} />
+        <ClusterZoomController target={clusterZoomTarget} />
 
         {/* Basemap Tile Layer */}
         <TileLayer
@@ -1035,31 +1072,18 @@ export default function MapInner({
                   );
                 }
 
-                const isClusterSelected =
-                  selectedCluster?.lat === cluster.lat && selectedCluster?.lng === cluster.lng;
-
                 return (
                   <Marker
                     key={`cluster-${cluster.lat.toFixed(3)}_${cluster.lng.toFixed(3)}_${idx}`}
                     position={[cluster.lat, cluster.lng]}
-                    icon={createClusterCircleIcon(cluster.count, false, 0, 0, isClusterSelected)}
+                    icon={createClusterCircleIcon(cluster.count, false, 0, 0, false)}
                     eventHandlers={{
-                      click: () => {
-                        onSelectCluster?.({
-                          lat: cluster.lat,
-                          lng: cluster.lng,
-                          totalStores: cluster.count,
-                          storesWithTickets: 0,
-                          totalTickets: 0,
-                          percentage: 0,
-                          stores: cluster.stores,
-                        });
-                      },
+                      click: () => setClusterZoomTarget(getClusterZoomTarget(cluster.stores, currentZoom)),
                     }}
                   >
                     <Tooltip direction="top" offset={[0, -22]} opacity={0.95}>
                       <div className="text-xs font-semibold text-slate-900 px-1">
-                        Cluster: {cluster.count} Toko (Klik untuk ringkasan)
+                        Cluster: {cluster.count} Toko • Klik untuk memperbesar
                       </div>
                     </Tooltip>
                   </Marker>
@@ -1185,8 +1209,6 @@ export default function MapInner({
             {currentZoom >= 8 &&
               currentZoom <= 12 &&
               ahoClusters.map((cluster, idx) => {
-                const isClusterSelected =
-                  selectedCluster?.lat === cluster.lat && selectedCluster?.lng === cluster.lng;
                 return (
                   <Marker
                     key={`aho-cluster-${cluster.lat.toFixed(3)}_${cluster.lng.toFixed(3)}_${idx}`}
@@ -1196,15 +1218,21 @@ export default function MapInner({
                       true,
                       cluster.storesWithTickets,
                       cluster.percentage,
-                      isClusterSelected
+                      false
                     )}
                     eventHandlers={{
-                      click: () => onSelectCluster?.(cluster),
+                      click: () =>
+                        setClusterZoomTarget(
+                          getClusterZoomTarget(
+                            cluster.stores?.length ? cluster.stores : [{ latitude: cluster.lat, longitude: cluster.lng }],
+                            currentZoom
+                          )
+                        ),
                     }}
                   >
                     <Tooltip direction="top" offset={[0, -22]} opacity={0.95}>
                       <div className="text-xs font-semibold text-slate-900 px-1">
-                        Cluster: {formatAhoBadgeLabel(cluster.totalStores, cluster.storesWithTickets ?? 0)} ({(cluster.percentage ?? 0).toFixed(1)}%) • Klik untuk ringkasan
+                        Cluster: {formatAhoBadgeLabel(cluster.totalStores, cluster.storesWithTickets ?? 0)} ({(cluster.percentage ?? 0).toFixed(1)}%) • Klik untuk memperbesar
                       </div>
                     </Tooltip>
                   </Marker>

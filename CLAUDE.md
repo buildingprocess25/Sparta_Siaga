@@ -1,7 +1,8 @@
 ## Konteks project
 
+- Posisi terakhir (baca pertama): `docs/05-production/SIAGA_HANDOVER_2026-12-02.md`.
 - Konteks utama project: `docs/05-production/SPARTA_SIAGA_MASTER_CONTEXT.md`.
-- Integrasi Portal SPARTA (SSO, provisioning user, master data): `docs/05-production/SIAGA_PORTAL_INTEGRATION_MASTER_CONTEXT.md`. Tahap user (SSO + provisioning) aktif sejak 2 Desember 2026; master cabang/toko/fasilitas ditunda. Repo `../login-sparta` hanya diubah dengan izin pengguna.
+- Integrasi Portal SPARTA (SSO, provisioning user, master data): `docs/05-production/SIAGA_PORTAL_INTEGRATION_MASTER_CONTEXT.md`. Tahap user (SSO + provisioning) LIVE di Production sejak 2 Desember 2026; master cabang/toko/fasilitas ditunda. Repo `../login-sparta` hanya diubah dengan izin pengguna.
 
 <!-- antislop:start -->
 ## antislop

@@ -39,6 +39,7 @@ import { recordNotificationLog } from "./notification-service";
 import { fetchOfficialMmiForEarthquake } from "./official-earthquake-mmi";
 import { Store, getStoreOwnership } from "@/types/store";
 import { branchMasterEnabled } from "./sparta-rollout";
+import { dispatchEarthquakePushNotifications } from "./web-push-service";
 import {
   ShakeMapGrid,
   interpolateMmiFromGrid,
@@ -134,6 +135,8 @@ export interface WorkflowExecutionResult {
   preservedInspectionReports: number;
   notificationTicketNumbers: Record<string, string>;
   createdReportIds: string[];
+  /** Qualifying stores left to admin reconciliation because several manual reports already exist. */
+  reconciliationRequiredStores: string[];
   isDuplicateSuppressed: boolean;
 }
 
@@ -469,10 +472,25 @@ export function evaluateEarthquakeV1MmiWorkflow(
 // Workflow Execution and Orchestration (DB Persistence & Idempotency)
 // ============================================================================
 
+export interface EarthquakePushRequest {
+  title: string;
+  body: string;
+  branch: string;
+  eventId: string;
+  magnitude: number;
+  priorityStoresCount: number;
+}
+
 export interface ExecuteWorkflowParams extends EvaluateWorkflowParams {
   dbPool?: Pool;
   fetchOfficialMmi?: typeof fetchOfficialMmiForEarthquake;
   suppressWebPush?: boolean;
+  /**
+   * Sends the branch push after the package is committed. Defaults to real Web Push only when the
+   * workflow runs on the operational pool; an injected `dbPool` (tests, dummy) never pushes unless
+   * a dispatcher is passed explicitly.
+   */
+  dispatchPush?: (request: EarthquakePushRequest) => Promise<unknown>;
 }
 
 /**
@@ -590,6 +608,7 @@ function emptyExecution(evaluation: EarthquakeWorkflowEvaluation, duplicate = fa
     preservedInspectionReports: duplicate ? evaluation.qualifyingStoresCount : 0,
     notificationTicketNumbers: {},
     createdReportIds: [],
+    reconciliationRequiredStores: [],
     isDuplicateSuppressed: duplicate,
   };
 }
@@ -650,7 +669,9 @@ export async function executeEarthquakeV1MmiWorkflow(params: ExecuteWorkflowPara
   });
   if (state.status === "WAITING_WINDOW") return emptyExecution(evaluated);
 
-  return withWorkflowLock(pool, eventId, async (client, current) => {
+  // Filled only by the run that finalizes the event, and used only after that transaction commits.
+  const pushRequests: EarthquakePushRequest[] = [];
+  const execution = await withWorkflowLock(pool, eventId, async (client, current) => {
     if (current?.status === "FINALIZED") {
       const evaluation = current.decision ? restoreDecision(current.decision) : evaluated;
       return emptyExecution({ ...evaluation, ruleApplied: "ALREADY_FINALIZED", canFinalizeDecision: false }, true);
@@ -676,8 +697,10 @@ export async function executeEarthquakeV1MmiWorkflow(params: ExecuteWorkflowPara
         clientOrPool: client,
         manageTransaction: false,
       });
-      if (report.outcome === "ambiguous") throw new Error(`Unresolved manual reports for ${store.kode_toko}`);
-      if (report.outcome === "existing") result.preservedInspectionReports++;
+      // Several manual reports already cover this store. They wait in reconciliation instead of
+      // blocking the inspection package for every other store and branch of this event.
+      if (report.outcome === "ambiguous") result.reconciliationRequiredStores.push(store.kode_toko);
+      else if (report.outcome === "existing") result.preservedInspectionReports++;
       else { result.createdInspectionReports++; result.createdReportIds.push(report.incidentId); }
       const targets = byBranch.get(branchKey) ?? [];
       targets.push(store);
@@ -686,12 +709,18 @@ export async function executeEarthquakeV1MmiWorkflow(params: ExecuteWorkflowPara
     for (const [branch, targets] of byBranch) {
       targets.sort((a, b) => a.distanceKm - b.distanceKm);
       const ticketNumber = `EQ-${crypto.createHash("sha256").update(`${eventId}:${branch}`).digest("hex").slice(0, 12).toUpperCase()}`;
+      const title = `Pemeriksaan gempa M ${evaluation.magnitude.toFixed(1)}: ${branch}`;
+      const message = `${targets.length} toko memenuhi kriteria pemeriksaan V1 + MMI. Pemeriksaan fisik tetap diperlukan.`;
+      pushRequests.push({
+        title, body: message, branch, eventId,
+        magnitude: evaluation.magnitude, priorityStoresCount: targets.length,
+      });
       await recordNotificationLog({
         disasterId: eventId, canonicalEventId: eventId, disasterType: "earthquake",
         channel: "pwa_only", branch, recipientGroup: "BMS", category: "ASSIGNMENT",
         recipientContact: `in-app://branch/${encodeURIComponent(branch)}`,
-        title: `Pemeriksaan gempa M ${evaluation.magnitude.toFixed(1)}: ${branch}`,
-        message: `${targets.length} toko memenuhi kriteria pemeriksaan V1 + MMI. Pemeriksaan fisik tetap diperlukan.`,
+        title,
+        message,
         affectedStores: targets.map((store) => ({
           kode_toko: store.kode_toko, nama_toko: store.nama_toko, cabang: store.cabang,
           distance_km: Math.round(store.distanceKm * 10) / 10, status: "PRIORITY_MONITOR" as const,
@@ -705,6 +734,19 @@ export async function executeEarthquakeV1MmiWorkflow(params: ExecuteWorkflowPara
     await saveWorkflowState(client, eventId, { ...current, status: "FINALIZED", finalized_at: now.toISOString() });
     return result;
   });
+
+  const dispatch = params.dispatchPush ?? (params.dbPool ? undefined : dispatchEarthquakePushNotifications);
+  if (!params.suppressWebPush && dispatch) {
+    for (const request of pushRequests) {
+      try {
+        await dispatch(request);
+      } catch (error) {
+        // Reports and in-app notifications are already committed; a push outage must not undo them.
+        console.warn(`[V1+MMI] Push for ${eventId} branch ${request.branch} failed:`, error);
+      }
+    }
+  }
+  return execution;
 }
 
 async function persistFacilityIntensities(

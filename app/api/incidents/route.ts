@@ -8,6 +8,8 @@ import { isReportVisibleToHo } from "@/lib/report-permissions";
 import { checkUserPermission } from "@/lib/permission-service";
 import { samePortalBranch } from "@/lib/sparta-master-sync";
 import { effectiveBranchValue } from "@/lib/sparta-rollout";
+import { lookupReportLocation } from "@/lib/report-location-guard";
+import { getDbPool } from "@/lib/db";
 
 export async function GET(request: Request) {
   try {
@@ -279,6 +281,36 @@ export async function POST(request: Request) {
         },
         { status: 400 }
       );
+    }
+
+    // Store and DC reports take their branch from master, never from the request body.
+    // Building/office reports have no master table yet and keep the request-branch check below.
+    if (!isBuildingReport) {
+      const master = await lookupReportLocation(
+        getDbPool(),
+        isDcReport ? "FACILITY" : "STORE",
+        body.locationId || body.storeId
+      );
+      if (!master) {
+        return NextResponse.json(
+          {
+            error: "Lokasi laporan tidak ditemukan di master toko/DC. Pilih lokasi dari daftar yang tersedia.",
+            code: "LOCATION_NOT_IN_MASTER",
+          },
+          { status: 422 }
+        );
+      }
+      if (!await samePortalBranch(effectiveBranchValue(master), effectiveBranchValue(sessionUser))) {
+        return NextResponse.json(
+          {
+            error: "Unauthorized: Lokasi ini milik cabang lain. Laporan hanya dapat dibuat untuk lokasi di cabang Anda.",
+            code: "LOCATION_BRANCH_MISMATCH",
+          },
+          { status: 403 }
+        );
+      }
+      body.branch = master.branch ?? body.branch;
+      if (master.branchCode) body.branchCode = master.branchCode;
     }
 
     if (!await samePortalBranch(effectiveBranchValue(body), effectiveBranchValue(sessionUser))) {
