@@ -60,12 +60,6 @@
 
   --color-brand-yellow: var(--brand-yellow);
   --color-brand-red: var(--brand-red);
-  /* Older names still used in JSX; they now follow the theme tokens. */
-  --color-sparta-navy: var(--sidebar);
-  --color-sparta-blue: var(--primary);
-  --color-sparta-blue-soft: var(--accent);
-  --color-alfamart-red: var(--brand-red);
-  --color-alfamart-yellow: var(--brand-yellow);
 
   /* Earthquake impact colours. Kept apart from --destructive, which is only for delete/cancel actions. */
   --color-incident-red: var(--incident-red);

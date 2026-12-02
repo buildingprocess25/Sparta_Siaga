@@ -5,6 +5,7 @@ import { GET as getUsersGet } from "../app/api/admin/users/route";
 import { PATCH as userPatch, DELETE as userDelete } from "../app/api/admin/users/[id]/route";
 import { POST as userSyncPost } from "../app/api/admin/users/sync/route";
 import { signSession } from "../lib/jwt";
+import { dbGetUserById } from "../lib/user-db";
 import { checkUserPermission } from "../lib/permission-service";
 import { UserContext } from "../lib/report-permissions";
 import {
@@ -14,10 +15,17 @@ import {
 } from "../lib/sso-service";
 
 test("User Management & SSO Integration Verification Suite", async (t) => {
+  // The isolated Aiven test DB holds development identities (e.g. @sparta-siaga.local). Without an
+  // explicit environment the runner fails closed to "production", where canUseSessionIdentity rejects them.
+  process.env.APP_ENV = "development";
+  process.env.SPARTA_ENVIRONMENT = "development";
   const pool = getDbPool();
 
   async function createAuthHeaders(userId: string) {
-    const token = await signSession({ id: userId });
+    // Real logins sign the user's current token version; without it signSession defaults to
+    // SESSION_VERSION (2) and getSessionUser treats the token as revoked for version-1 users.
+    const user = await dbGetUserById(userId);
+    const token = await signSession({ id: userId, v: user?.tokenVersion || 1 });
     return {
       cookie: `siaga_session=${token}`,
       "Content-Type": "application/json",
@@ -221,193 +229,29 @@ test("User Management & SSO Integration Verification Suite", async (t) => {
     assert.match(syncJson.error, /Mutasi sinkronisasi dataset lama dinonaktifkan/i);
   });
 
-  await t.test("9. Live SSO Grant Batch: ACTIVE, REVOKED, and NO_GRANT mapping", async () => {
-    clearGrantCache();
-    const mockData = [
-      {
-        userId: "usr_active_01",
-        moduleId: "SIAGA",
-        hasGrant: true,
-        status: "ACTIVE",
-        role: "USER",
-        grantedAt: "2026-11-01T10:00:00.000Z",
-        revokedAt: null,
-      },
-      {
-        userId: "usr_revoked_01",
-        moduleId: "SIAGA",
-        hasGrant: false,
-        status: "REVOKED",
-        role: "USER",
-        grantedAt: "2026-10-01T10:00:00.000Z",
-        revokedAt: "2026-11-05T12:00:00.000Z",
-      },
-      {
-        userId: "usr_nogrant_01",
-        moduleId: "SIAGA",
-        hasGrant: false,
-        status: "NO_GRANT",
-        role: null,
-        grantedAt: null,
-        revokedAt: null,
-      },
-    ];
+  await t.test("9. Grant lookup stays UNVERIFIED by design and never calls Portal", async () => {
+    // Portal SPARTA has no read-only grant endpoint (SIAGA_PORTAL_INTEGRATION_MASTER_CONTEXT.md).
+    // Access is verified at SSO login and kept current by provisioning events.
+    let networkCalls = 0;
+    const fetchFn = (async () => {
+      networkCalls++;
+      throw new Error("Portal must not be called for grant lookups");
+    }) as unknown as typeof fetch;
 
-    const mockFetch = async () =>
-      new Response(
-        JSON.stringify({
-          success: true,
-          verifiedAt: "2026-11-09T14:00:00.000Z",
-          count: mockData.length,
-          data: mockData,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-
-    const results = await querySpartaBatchModuleGrants(
-      ["usr_active_01", "usr_revoked_01", "usr_nogrant_01"],
-      { fetchFn: mockFetch as any, skipCache: true }
-    );
-
-    const activeRes = results.get("usr_active_01");
-    assert.ok(activeRes);
-    assert.equal(activeRes.status, "ACTIVE");
-    assert.equal(activeRes.label, "Aktif");
-    assert.equal(activeRes.verifiedAt, "2026-11-01T10:00:00.000Z");
-
-    const revokedRes = results.get("usr_revoked_01");
-    assert.ok(revokedRes);
-    assert.equal(revokedRes.status, "REVOKED");
-    assert.equal(revokedRes.label, "Dicabut / Tidak Aktif");
-    assert.equal(revokedRes.verifiedAt, "2026-11-05T12:00:00.000Z");
-
-    const noGrantRes = results.get("usr_nogrant_01");
-    assert.ok(noGrantRes);
-    assert.equal(noGrantRes.status, "NO_GRANT");
-    assert.equal(noGrantRes.label, "Tidak Ada Grant");
-  });
-
-  await t.test("10. Fail-Safe: API timeout/error maps strictly to UNVERIFIED, NEVER to NO_GRANT", async () => {
-    clearGrantCache();
-    // Simulate Network Timeout (AbortError)
-    const timeoutFetch = async () => {
-      const err = new Error("The operation was aborted");
-      err.name = "AbortError";
-      throw err;
-    };
-
-    const resultsTimeout = await querySpartaBatchModuleGrants(["usr_sso_test_01"], {
-      fetchFn: timeoutFetch as any,
-      skipCache: true,
-    });
-
-    const timeoutRes = resultsTimeout.get("usr_sso_test_01");
-    assert.ok(timeoutRes);
-    assert.equal(timeoutRes.status, "UNVERIFIED", "Timeout must result in UNVERIFIED");
-    assert.equal(timeoutRes.label, "Belum Diverifikasi");
-    assert.notEqual(timeoutRes.status, "NO_GRANT", "Timeout must NEVER be misclassified as NO_GRANT");
-    assert.match(timeoutRes.error || "", /batas waktu habis|timeout/i);
-
-    // Simulate 500 Server Error
-    const error500Fetch = async () =>
-      new Response(JSON.stringify({ error: { message: "Internal Server Error" } }), {
-        status: 500,
-        statusText: "Internal Server Error",
-      });
-
-    const results500 = await querySpartaBatchModuleGrants(["usr_sso_test_02"], {
-      fetchFn: error500Fetch as any,
-      skipCache: true,
-    });
-
-    const errorRes = results500.get("usr_sso_test_02");
-    assert.ok(errorRes);
-    assert.equal(errorRes.status, "UNVERIFIED");
-    assert.equal(errorRes.label, "Belum Diverifikasi");
-    assert.notEqual(errorRes.status, "NO_GRANT");
-    assert.match(errorRes.error || "", /500/);
-  });
-
-  await t.test("11. Batch lookup handles hundreds of users by chunking <= 100", async () => {
-    clearGrantCache();
-    // Generate 250 user IDs
-    const testIds = Array.from({ length: 250 }, (_, i) => `usr_batch_${i + 1}`);
-    const chunkRequests: string[][] = [];
-
-    const mockFetch = async (_url: string, init?: any) => {
-      const body = JSON.parse(init.body);
-      chunkRequests.push(body.userIds);
-
-      const items = body.userIds.map((uid: string) => ({
-        userId: uid,
-        moduleId: "SIAGA",
-        hasGrant: true,
-        status: "ACTIVE",
-        role: "USER",
-        grantedAt: "2026-11-09T00:00:00.000Z",
-      }));
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          verifiedAt: "2026-11-09T14:30:00.000Z",
-          count: items.length,
-          data: items,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    };
-
-    const results = await querySpartaBatchModuleGrants(testIds, {
-      fetchFn: mockFetch as any,
-      skipCache: true,
-    });
-
-    // 250 users with chunk size 100 must produce exactly 3 requests (100, 100, 50)
-    assert.equal(chunkRequests.length, 3, "Expected 3 chunk requests for 250 users");
-    assert.equal(chunkRequests[0].length, 100);
-    assert.equal(chunkRequests[1].length, 100);
-    assert.equal(chunkRequests[2].length, 50);
-
-    // Verify all 250 users are mapped in results
-    assert.equal(results.size, 250);
-    for (const uid of testIds) {
-      assert.equal(results.get(uid)?.status, "ACTIVE");
+    const batch = await querySpartaBatchModuleGrants(["usr_a", " usr_b ", ""], { fetchFn, skipCache: true });
+    assert.deepEqual([...batch.keys()], ["usr_a", "usr_b"]);
+    for (const result of batch.values()) {
+      assert.equal(result.status, "UNVERIFIED");
+      assert.equal(result.label, "Belum Diverifikasi");
+      assert.equal(result.verifiedAt, null);
+      assert.match(result.error || "", /endpoint baca-saja/);
     }
-  });
 
-  await t.test("12. In-memory caching preserves results and avoids redundant network calls", async () => {
+    const single = await querySpartaUserModuleGrant("usr_a", { fetchFn });
+    assert.equal(single.status, "UNVERIFIED");
+    assert.notEqual(single.status, "NO_GRANT");
+    assert.equal(networkCalls, 0);
     clearGrantCache();
-    let networkCallCount = 0;
-
-    const mockFetch = async () => {
-      networkCallCount++;
-      return new Response(
-        JSON.stringify({
-          success: true,
-          verifiedAt: "2026-11-09T14:30:00.000Z",
-          data: [
-            {
-              userId: "usr_cached_01",
-              moduleId: "SIAGA",
-              hasGrant: true,
-              status: "ACTIVE",
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    };
-
-    // First call (cache miss)
-    const res1 = await querySpartaUserModuleGrant("usr_cached_01", { fetchFn: mockFetch as any });
-    assert.equal(res1.status, "ACTIVE");
-    assert.equal(networkCallCount, 1);
-
-    // Second call (cache hit within 60s TTL)
-    const res2 = await querySpartaUserModuleGrant("usr_cached_01", { fetchFn: mockFetch as any });
-    assert.equal(res2.status, "ACTIVE");
-    assert.equal(networkCallCount, 1, "Second query within TTL must not trigger another network request");
   });
 
   await closeDbPool();

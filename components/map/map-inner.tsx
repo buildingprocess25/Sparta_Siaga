@@ -72,10 +72,17 @@ function MapFlyController({
   useEffect(() => {
     if (target) {
       const targetZoom = Math.min(target.zoom || 13, map.getMaxZoom());
-      map.flyTo([target.lat, target.lng], targetZoom, {
-        duration: 1.5,
-        easeLinearity: 0.25,
-      });
+      const reduceMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (reduceMotion) {
+        map.setView([target.lat, target.lng], targetZoom, { animate: false });
+      } else {
+        map.flyTo([target.lat, target.lng], targetZoom, {
+          duration: 1.5,
+          easeLinearity: 0.25,
+        });
+      }
     }
   }, [target, map]);
 

@@ -19,6 +19,8 @@ import {
   FileText,
   Activity,
   Loader2,
+  Copy,
+  Check,
 } from "lucide-react";
 import { Store as StoreType, getStoreOwnershipLabel } from "@/types/store";
 import type { AhoStoreDetailResponse } from "@/lib/maintenance-aho-db";
@@ -111,6 +113,21 @@ export function LocationDetailPanel({
   const [ahoData, setAhoData] = useState<AhoStoreDetailResponse | null>(null);
   const [loadingAho, setLoadingAho] = useState(false);
   const [ahoError, setAhoError] = useState<string | null>(null);
+  const [copiedCoords, setCopiedCoords] = useState(false);
+
+  useEffect(() => {
+    if (!copiedCoords) return;
+    const reset = setTimeout(() => setCopiedCoords(false), 2000);
+    return () => clearTimeout(reset);
+  }, [copiedCoords]);
+
+  const handleCopyCoordinates = () => {
+    if (!location) return;
+    navigator.clipboard
+      ?.writeText(`${location.latitude}, ${location.longitude}`)
+      .then(() => setCopiedCoords(true))
+      .catch(() => setCopiedCoords(false));
+  };
 
   useEffect(() => {
     // Only fetch AHO details for real store locations, not DC facilities
@@ -154,6 +171,9 @@ export function LocationDetailPanel({
     if (locationMode !== "event" || !location || !currentEarthquake) return null;
     const lat1 = location.latitude;
     const lon1 = location.longitude;
+    if (typeof lat1 !== "number" || typeof lon1 !== "number" || !Number.isFinite(lat1) || !Number.isFinite(lon1)) {
+      return null;
+    }
     const lat2 = currentEarthquake.latitude;
     const lon2 = currentEarthquake.longitude;
     const R = 6371; // km
@@ -252,7 +272,7 @@ export function LocationDetailPanel({
       <>
         {isMobile && (
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-[1190] transition-opacity"
+            className="fixed inset-0 bg-sidebar/60 z-[1190] transition-opacity"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -301,7 +321,7 @@ export function LocationDetailPanel({
               variant="ghost"
               size="icon-xs"
               onClick={onClose}
-              className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
+              className={`${isMobile ? "size-11" : "h-7 w-7"} text-muted-foreground hover:text-foreground shrink-0`}
               aria-label="Tutup panel detail"
             >
               <X className="w-4 h-4" />
@@ -404,7 +424,7 @@ export function LocationDetailPanel({
     <>
       {isMobile && (
         <div
-          className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-[1190] transition-opacity"
+          className="fixed inset-0 bg-sidebar/60 z-[1190] transition-opacity"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -429,7 +449,11 @@ export function LocationDetailPanel({
         )}
 
         {/* Panel Header */}
-        <div className="p-3.5 border-b border-border flex items-start justify-between gap-2.5 shrink-0 bg-muted/20">
+        <div
+          className={`p-3.5 border-b border-border flex items-start justify-between gap-2.5 shrink-0 ${
+            isMobile ? "sticky top-0 z-10 bg-card" : "bg-muted/20"
+          }`}
+        >
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <Badge variant="outline" className="text-[10px] uppercase font-semibold gap-1">
@@ -439,7 +463,7 @@ export function LocationDetailPanel({
               <span className="text-xs font-mono text-muted-foreground font-semibold">
                 {locCode}
               </span>
-              {!isFacility && location.fr_type && (
+              {!isFacility && (
                 <Badge variant="secondary" className="text-[10px] uppercase font-semibold">
                   {getStoreOwnershipLabel(location.fr_type)}
                 </Badge>
@@ -457,7 +481,7 @@ export function LocationDetailPanel({
             variant="ghost"
             size="icon-xs"
             onClick={onClose}
-            className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
+            className={`${isMobile ? "size-11" : "h-7 w-7"} text-muted-foreground hover:text-foreground shrink-0`}
             aria-label="Tutup panel detail"
           >
             <X className="w-4 h-4" />
@@ -522,11 +546,25 @@ export function LocationDetailPanel({
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block mb-0.5">
                   Koordinat
                 </span>
-                <span className="font-mono text-muted-foreground block truncate">
-                  {hasValidCoords
-                    ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
-                    : "Koordinat belum tersedia"}
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-mono text-muted-foreground block truncate">
+                    {hasValidCoords
+                      ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
+                      : "Koordinat belum tersedia"}
+                  </span>
+                  {hasValidCoords && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={handleCopyCoordinates}
+                      className={`${isMobile ? "size-11" : "h-7 w-7"} shrink-0 text-muted-foreground hover:text-foreground`}
+                      aria-label="Salin koordinat"
+                      title={copiedCoords ? "Tersalin" : "Salin koordinat"}
+                    >
+                      {copiedCoords ? <Check className="w-3.5 h-3.5 text-incident-green" /> : <Copy className="w-3.5 h-3.5" />}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
 

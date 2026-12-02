@@ -15,6 +15,8 @@ interface StoreWeatherSectionProps {
   storeName?: string;
 }
 
+const WEATHER_TIMEOUT_MS = 10_000;
+
 type WeatherState =
   | { status: "loading" }
   | { status: "error" }
@@ -31,6 +33,12 @@ export function StoreWeatherSection({ latitude, longitude, storeId, storeName }:
       return;
     }
     const controller = new AbortController();
+    let timedOut = false;
+    const timeout = setTimeout(() => controller.abort(), WEATHER_TIMEOUT_MS);
+    const onTimeout = () => {
+      timedOut = true;
+    };
+    controller.signal.addEventListener("abort", onTimeout);
     setState({ status: "loading" });
     const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude) });
     if (storeId) params.set("id", storeId);
@@ -42,14 +50,20 @@ export function StoreWeatherSection({ latitude, longitude, storeId, storeName }:
         return res.json();
       })
       .then((data: WeatherResponse) => {
-        if (data?.current && Array.isArray(data.daily)) setState({ status: "ready", data });
+        // The service answers 200 with placeholder values when Open-Meteo is down; never show those as a forecast.
+        if (data?.current && Array.isArray(data.daily) && !data.isFallback) setState({ status: "ready", data });
         else setState({ status: "error" });
       })
-      .catch((err) => {
-        if (err instanceof Error && err.name === "AbortError") return;
+      .catch(() => {
+        if (controller.signal.aborted && !timedOut) return;
         setState({ status: "error" });
-      });
-    return () => controller.abort();
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      controller.signal.removeEventListener("abort", onTimeout);
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [latitude, longitude, storeId, storeName, attempt]);
 
   return (
@@ -72,7 +86,7 @@ export function StoreWeatherSection({ latitude, longitude, storeId, storeName }:
         {state.status === "error" && (
           <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 p-2.5">
             <span className="text-muted-foreground">Data cuaca belum bisa dimuat</span>
-            <Button variant="outline" size="sm" onClick={retry} className="h-7 gap-1 text-xs">
+            <Button variant="outline" size="sm" onClick={retry} className="h-11 lg:h-7 gap-1 text-xs">
               <RefreshCw className="w-3 h-3" aria-hidden="true" />
               Coba lagi
             </Button>

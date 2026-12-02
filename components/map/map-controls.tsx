@@ -442,7 +442,7 @@ export function MapControls({
                 variant="ghost"
                 size="icon-sm"
                 onClick={onCloseMobileSheet}
-                className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                className="size-11 text-muted-foreground hover:text-foreground"
                 aria-label="Tutup Kontrol Peta"
               >
                 <X className="w-4 h-4" />

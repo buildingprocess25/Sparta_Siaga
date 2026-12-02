@@ -67,13 +67,14 @@ export async function fetchStoreWeather(
         windSpeedMax: 15,
       };
     }),
-    lastUpdated: new Date().toISOString()
+    lastUpdated: new Date().toISOString(),
+    isFallback: true,
   };
 
   try {
     const apiConfig = getExternalApiConfig();
     const url = `${apiConfig.openMeteo.forecastUrl}?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,uv_index_max&timezone=Asia%2FJakarta`;
-    const res = await fetch(url, { next: { revalidate: 600 } });
+    const res = await fetch(url, { next: { revalidate: 600 }, signal: AbortSignal.timeout(8000) });
 
     if (!res.ok) {
       throw new Error(`Open-Meteo response error: ${res.status}`);

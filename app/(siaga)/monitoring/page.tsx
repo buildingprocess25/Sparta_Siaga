@@ -731,7 +731,7 @@ export default function MonitoringPage() {
               setIsEarthquakeModalOpen(false);
               setIsAffectedSheetOpen(false);
               setSelectedBranch(null);
-                        const fac = facilityByStoreId.get(store.id);
+              const fac = facilityByStoreId.get(store.id);
               if (fac) {
                 setSelectedFacility(fac);
               } else {
@@ -746,7 +746,7 @@ export default function MonitoringPage() {
               setIsAffectedSheetOpen(false);
               handleSelectStore(null as any);
               setSelectedFacility(null);
-                        setSelectedBranch(branch);
+              setSelectedBranch(branch);
             }}
             flyToTarget={flyToTarget}
             showRadar={mapMode === "event" && showRadar}
@@ -930,7 +930,7 @@ export default function MonitoringPage() {
                 </Button>
                 <Button
                   onClick={() => setFilterOpen(false)}
-                  className="h-9 text-xs bg-primary hover:bg-primary-hover text-white"
+                  className="h-9 text-xs bg-primary hover:bg-primary-hover text-primary-foreground"
                 >
                   Terapkan
                 </Button>
