@@ -481,7 +481,7 @@ export default function MonitoringPage() {
         {/* Left: Brand / Title + Controlled shadcn Tabs */}
         <div className="flex items-center gap-2.5 md:gap-3.5">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#0069a7] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow-xs">
               <MapPin className="w-4 h-4" />
             </div>
             <span className="font-semibold text-xs tracking-tight text-foreground uppercase hidden sm:inline">
@@ -494,21 +494,21 @@ export default function MonitoringPage() {
             <TabsList className="h-8 bg-muted/60 p-0.5 border border-border">
               <TabsTrigger
                 value="event"
-                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-[#0069a7] data-[state=active]:text-white"
+                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 <Activity className="w-3.5 h-3.5 mr-1" />
                 <span>Kejadian</span>
               </TabsTrigger>
               <TabsTrigger
                 value="store"
-                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-[#0069a7] data-[state=active]:text-white"
+                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 <StoreIcon className="w-3.5 h-3.5 mr-1" />
                 <span>Toko</span>
               </TabsTrigger>
               <TabsTrigger
                 value="dc"
-                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-[#0069a7] data-[state=active]:text-white"
+                className="h-7 text-xs px-2.5 font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 <Building2 className="w-3.5 h-3.5 mr-1" />
                 <span>DC</span>
@@ -930,7 +930,7 @@ export default function MonitoringPage() {
                 </Button>
                 <Button
                   onClick={() => setFilterOpen(false)}
-                  className="h-9 text-xs bg-[#0069a7] hover:bg-[#005a8f] text-white"
+                  className="h-9 text-xs bg-primary hover:bg-primary-hover text-white"
                 >
                   Terapkan
                 </Button>
