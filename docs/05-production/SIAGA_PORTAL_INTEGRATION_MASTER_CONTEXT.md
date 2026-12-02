@@ -132,6 +132,7 @@ Catatan Portal (per `login-sparta` @ `69c3f79`, 2 Desember 2026):
 
 - **Konversi kode cabang Alfamart sudah diterapkan di Portal Production** (deploy-checklist 3.2–3.5): 59 cabang aktif, 71 nonaktif, 74 alias, dan 23.117 toko disalin ke master Portal. SIAGA tidak dikonfirmasi sebelumnya; risikonya diterima pengguna.
 - Dampak ke SIAGA: login SSO yang live (`main`) tidak terpengaruh karena cabang dibaca dari database SIAGA, bukan dari payload. Receiver di `dev` memetakan cabang Portal lewat `/v1/master/branches` (kode, nama, alias), jadi cabang lama SIAGA yang sudah menjadi alias (mis. BALARAJA → CIKOKOL `KZ01`) tidak dianggap pindah.
+- Cek baca database Portal Production (2 Desember 2026): `provisioningUrl` sudah terisi untuk BUILDING, MAINTENANCE, ENERGY, CARBONTRACK, dan VENDOR_PARTNERSHIP; **SIAGA masih NULL**. Worker provisioning Portal sudah aktif (ada event DELIVERED di empat modul), tanpa event PENDING atau FAILED. Belum ada satu pun event SIAGA. Aktivasi SIAGA cukup menambah `SPARTA_PROVISIONING_SECRET_SIAGA` dan mengisi URL; worker tidak perlu diubah.
 - Paket SIAGA untuk Portal ada di branch `dev-noval` (`4f4957d`, belum di-push) dan menunggu PR ke `master`.
 
 ## 8. Blocker
