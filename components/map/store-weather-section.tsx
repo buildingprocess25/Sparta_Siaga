@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, Droplets, Loader2, RefreshCw, Sun, Wind } from "lucide-react";
+import { Calendar, Droplets, RefreshCw, Sun, Wind } from "lucide-react";
 import type { WeatherResponse } from "@/types/weather";
 import { withAppBasePath } from "@/lib/app-base-path";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface StoreWeatherSectionProps {
   latitude: number;
@@ -62,9 +63,9 @@ export function StoreWeatherSection({ latitude, longitude, storeId, storeName }:
       </CardHeader>
       <CardContent className="p-3 pt-0 space-y-2 text-xs">
         {state.status === "loading" && (
-          <div className="py-4 flex items-center justify-center gap-2 text-muted-foreground" role="status">
-            <Loader2 className="w-4 h-4 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
-            <span>Memuat data cuaca...</span>
+          <div className="space-y-2" role="status" aria-label="Memuat data cuaca">
+            <Skeleton className="h-12 w-full motion-reduce:animate-none" />
+            <Skeleton className="h-20 w-full motion-reduce:animate-none" />
           </div>
         )}
 
