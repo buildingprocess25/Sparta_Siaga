@@ -29,7 +29,6 @@ import {
   LocationDetailPanel,
   type FacilityDetail,
   type BranchSummaryDetail,
-  type ClusterSummaryDetail,
 } from "@/components/map/location-detail-panel";
 import { LocationListSheet } from "@/components/map/location-list-sheet";
 import { EarthquakeListModal } from "@/components/disaster/earthquake-list-modal";
@@ -142,7 +141,6 @@ export default function MonitoringPage() {
   const [isLocationListOpen, setIsLocationListOpen] = useState(false);
   const [selectedFacility, setSelectedFacility] = useState<FacilityDetail | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<BranchSummaryDetail | null>(null);
-  const [selectedCluster, setSelectedCluster] = useState<ClusterSummaryDetail | null>(null);
   const [isEarthquakeModalOpen, setIsEarthquakeModalOpen] = useState(false);
   const [viewport, setViewport] = useState<{ north: number; south: number; east: number; west: number } | null>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -410,7 +408,6 @@ export default function MonitoringPage() {
     handleSelectStore(null as any);
     setSelectedFacility(null);
     setSelectedBranch(null);
-    setSelectedCluster(null);
   };
 
   const handleCloseAllSheets = () => {
@@ -728,15 +725,13 @@ export default function MonitoringPage() {
             statusFilter={mapMode === "event" ? statusFilter : "all"}
             selectedStore={selectedStore}
             selectedBranch={selectedBranch}
-            selectedCluster={selectedCluster}
             onSelectStore={(store) => {
               setFilterOpen(false);
               setIsLocationListOpen(false);
               setIsEarthquakeModalOpen(false);
               setIsAffectedSheetOpen(false);
               setSelectedBranch(null);
-              setSelectedCluster(null);
-              const fac = facilityByStoreId.get(store.id);
+                        const fac = facilityByStoreId.get(store.id);
               if (fac) {
                 setSelectedFacility(fac);
               } else {
@@ -751,18 +746,7 @@ export default function MonitoringPage() {
               setIsAffectedSheetOpen(false);
               handleSelectStore(null as any);
               setSelectedFacility(null);
-              setSelectedCluster(null);
-              setSelectedBranch(branch);
-            }}
-            onSelectCluster={(cluster) => {
-              setFilterOpen(false);
-              setIsLocationListOpen(false);
-              setIsEarthquakeModalOpen(false);
-              setIsAffectedSheetOpen(false);
-              handleSelectStore(null as any);
-              setSelectedFacility(null);
-              setSelectedBranch(null);
-              setSelectedCluster(cluster);
+                        setSelectedBranch(branch);
             }}
             flyToTarget={flyToTarget}
             showRadar={mapMode === "event" && showRadar}
@@ -791,12 +775,11 @@ export default function MonitoringPage() {
         </div>
 
         {/* Right Contextual Detail Panel (Desktop in-workspace panel - Region G) */}
-        {!isMobile && (activeDetailStore || activeDetailFacility || selectedBranch || selectedCluster) && (
+        {!isMobile && (activeDetailStore || activeDetailFacility || selectedBranch) && (
           <LocationDetailPanel
             location={activeDetailStore}
             facility={activeDetailFacility}
             branch={selectedBranch}
-            cluster={selectedCluster}
             onClose={handleCloseDetail}
             isMobile={false}
             locationMode={mapMode}
@@ -810,13 +793,12 @@ export default function MonitoringPage() {
       </div>
 
       {/* CONTEXTUAL DETAIL SHEET (MOBILE: Non-overlapping Bottom Sheet - Region G) */}
-      {isMobile && (activeDetailStore || activeDetailFacility || selectedBranch || selectedCluster) && (
+      {isMobile && (activeDetailStore || activeDetailFacility || selectedBranch) && (
         <div data-testid="detail-fasilitas-sheet" aria-label="Detail fasilitas">
           <LocationDetailPanel
             location={activeDetailStore}
             facility={activeDetailFacility}
             branch={selectedBranch}
-            cluster={selectedCluster}
             onClose={handleCloseDetail}
             isMobile={true}
             locationMode={mapMode}

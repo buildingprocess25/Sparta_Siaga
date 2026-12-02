@@ -18,7 +18,6 @@ import {
   ChevronRight,
   FileText,
   Activity,
-  Layers,
   Loader2,
 } from "lucide-react";
 import { Store as StoreType } from "@/types/store";
@@ -57,15 +56,6 @@ export interface BranchSummaryDetail {
   percentage?: number;
 }
 
-export interface ClusterSummaryDetail {
-  lat: number;
-  lng: number;
-  totalStores: number;
-  storesWithTickets?: number;
-  totalTickets?: number;
-  percentage?: number;
-}
-
 function formatWibDateTime(isoStr?: string | null): string {
   if (!isoStr) return "-";
   try {
@@ -90,7 +80,6 @@ interface LocationDetailPanelProps {
   location?: StoreType | null;
   facility?: FacilityDetail | null;
   branch?: BranchSummaryDetail | null;
-  cluster?: ClusterSummaryDetail | null;
   onClose: () => void;
   isMobile?: boolean;
   locationMode?: "event" | "store" | "dc";
@@ -109,7 +98,6 @@ export function LocationDetailPanel({
   location,
   facility,
   branch,
-  cluster,
   onClose,
   isMobile = false,
   locationMode = "store",
@@ -390,137 +378,6 @@ export function LocationDetailPanel({
                 >
                   <MapPin className="w-3.5 h-3.5" />
                   <span>Fokus ke Cabang Ini (Perbesar Peta)</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </aside>
-      </>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Cluster Summary View (When Geographic Cluster Marker is Clicked)
-  // ---------------------------------------------------------------------------
-  if (cluster) {
-    const isAho = activeLayer === "aho";
-    const ahoColor = isAho ? getAhoColor(cluster.percentage ?? 0) : null;
-
-    return (
-      <>
-        {isMobile && (
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-[1190] transition-opacity"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-        )}
-        <aside
-          onTouchStart={(e) => e.stopPropagation()}
-          onTouchMove={(e) => e.stopPropagation()}
-          onWheel={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          className={`bg-card text-card-foreground border-border z-[1200] flex flex-col min-h-0 transition-all duration-200 ${
-            isMobile
-              ? "fixed inset-x-0 bottom-0 max-h-[85vh] rounded-t-2xl border-t shadow-2xl overflow-y-auto overscroll-y-contain pb-24 animate-in slide-in-from-bottom"
-              : "w-96 md:w-[400px] h-full border-l shadow-lg shrink-0 overflow-hidden"
-          }`}
-          aria-label="Panel Detail Cluster Geografis"
-        >
-          {isMobile && (
-            <div className="w-full flex justify-center pt-2.5 pb-1">
-              <div className="w-12 h-1 bg-muted-foreground/30 rounded-full" />
-            </div>
-          )}
-
-          {/* Header */}
-          <div className="p-3.5 border-b border-border flex items-start justify-between gap-2.5 shrink-0 bg-muted/20">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap mb-1">
-                <Badge variant="outline" className="text-[10px] uppercase font-semibold gap-1">
-                  <Layers className="w-3.5 h-3.5 text-primary" />
-                  <span>Cluster Geografis</span>
-                </Badge>
-                {ahoColor && (
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded text-white ${ahoColor.bgClass}`}>
-                    {Math.round(cluster.percentage ?? 0)}%
-                  </span>
-                )}
-              </div>
-              <h2 className="text-sm font-semibold text-foreground truncate">
-                Cluster ({cluster.totalStores} Toko)
-              </h2>
-              <p className="text-xs text-muted-foreground truncate mt-0.5">
-                Pengelompokan Spasial Titik Terdekat
-              </p>
-            </div>
-
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={onClose}
-              className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
-              aria-label="Tutup panel detail"
-            >
-              <X className="w-4 h-4" />
-            </Button>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3.5 text-xs">
-            <div className="space-y-3.5">
-              <Card>
-                <CardHeader className="p-3 pb-2 flex-row items-center justify-between space-y-0">
-                  <div className="flex items-center gap-1.5">
-                    {isAho ? <Wrench className="w-3.5 h-3.5 text-amber-500" /> : <Store className="w-3.5 h-3.5 text-primary" />}
-                    <CardTitle className="text-xs">Informasi Agregasi Cluster</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-3 pt-0 space-y-2 text-xs">
-                  <div className="p-2.5 rounded-lg border border-border bg-muted/30 space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <span className="text-muted-foreground">Total Toko dalam Cluster:</span>
-                      <strong className="text-foreground font-semibold">{cluster.totalStores} Toko</strong>
-                    </div>
-
-                    {isAho && (
-                      <>
-                        <div className="flex justify-between items-center">
-                          <span className="text-muted-foreground">Toko Bertiket Aktif:</span>
-                          <strong className="text-red-500 font-bold">{cluster.storesWithTickets ?? 0} Toko</strong>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-muted-foreground">Total Tiket AHO:</span>
-                          <strong className="text-amber-500 font-bold">{cluster.totalTickets ?? 0} Tiket</strong>
-                        </div>
-                        <Separator />
-                        <div className="flex justify-between items-center pt-0.5">
-                          <span className="text-muted-foreground font-medium">Persentase:</span>
-                          <strong className={`font-mono text-sm font-bold ${ahoColor?.textClass}`}>
-                            {(cluster.percentage ?? 0).toFixed(1)}%
-                          </strong>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Coordinates */}
-              <div className="p-2.5 rounded-lg border border-border bg-muted/30 flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Koordinat Pusat Cluster:</span>
-                <span className="font-mono text-foreground font-medium">
-                  {cluster.lat.toFixed(4)}, {cluster.lng.toFixed(4)}
-                </span>
-              </div>
-
-              {/* Action Button */}
-              <div className="pt-1">
-                <Button
-                  onClick={() => onFlyTo?.(cluster.lat, cluster.lng, 13)}
-                  className="w-full text-xs h-9 justify-center gap-2"
-                >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>Perbesar Cluster Ini ke Toko Individual</span>
                 </Button>
               </div>
             </div>
