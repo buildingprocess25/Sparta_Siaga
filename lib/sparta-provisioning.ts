@@ -2,7 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { getDbPool } from "./db";
 import { branchMasterEnabled } from "./sparta-rollout";
-import { CANONICAL_HUMAN_ROLES, deriveScopeFromBusinessRole } from "./role-catalog";
+import { CANONICAL_HUMAN_ROLES, deriveScopeFromBusinessRole, isValidHumanBusinessRole } from "./role-catalog";
 import { fetchPortalMaster } from "./sparta-master-sync";
 import { normalizePortalAlias, parsePortalBranches, resolvePortalBranch } from "./sparta-master-contract";
 import { identityParameters, isLocalEmergencySystemAdmin, selectSpartaIdentity, SPARTA_IDENTITY_WHERE, SpartaIntegrationError } from "./sparta-identity";
@@ -50,11 +50,51 @@ export function parseProvisioningEvent(value: unknown, eventHeader: string | nul
   return e;
 }
 
+export function isLegacyPortalRole(value: string) {
+  return value.trim().toUpperCase() === "USER";
+}
+
 export function initialProvisioningRole(value: string) {
   const role = value.trim().toLowerCase();
   const known = CANONICAL_HUMAN_ROLES.find(r => r.key === role && r.selectable);
   if (!known) throw new SpartaIntegrationError("UNKNOWN_BUSINESS_ROLE", "Role portal belum terdaftar di katalog role SIAGA.", 422);
   return known.key;
+}
+
+type QueryClient = { query: Pool["query"] };
+
+// Before the branch-code conversion (migration 021), SIAGA stores branch names, so a Portal
+// branch is mapped to exactly one existing SIAGA name. A user keeps their branch when both names
+// point to the same Portal branch (e.g. a merged branch reached through an alias), and is moved
+// when Portal assigns a different one.
+async function resolveLegacyBranch(
+  client: QueryClient,
+  input: { existingBranch: string | null; portalBranch: string; branchCode: string | null; fetchFn?: typeof fetch }
+): Promise<string> {
+  const { existingBranch, portalBranch, branchCode, fetchFn } = input;
+  if (existingBranch && normalizePortalAlias(existingBranch) === normalizePortalAlias(portalBranch)) return existingBranch;
+
+  let master: ReturnType<typeof parsePortalBranches> | null = null;
+  const loadMaster = async () => (master ??= parsePortalBranches((await fetchPortalMaster("branches", { fetchFn })).data));
+
+  if (existingBranch) {
+    const branches = await loadMaster();
+    const portalCode = resolvePortalBranch(branchCode || portalBranch, branches);
+    if (portalCode && resolvePortalBranch(existingBranch, branches) === portalCode) return existingBranch;
+  }
+
+  const local = await client.query(`SELECT DISTINCT branch AS name FROM users WHERE NULLIF(BTRIM(branch),'') IS NOT NULL
+    UNION SELECT DISTINCT cabang AS name FROM stores WHERE NULLIF(BTRIM(cabang),'') IS NOT NULL`);
+  const names = [...new Set(local.rows.map(row => String(row.name).trim()))];
+  let matches = names.filter(name => normalizePortalAlias(name) === normalizePortalAlias(portalBranch));
+  if (!matches.length) {
+    const branches = await loadMaster();
+    const target = resolvePortalBranch(branchCode || portalBranch, branches);
+    if (target) matches = names.filter(name => resolvePortalBranch(name, branches) === target);
+  }
+  if (matches.length !== 1) throw new SpartaIntegrationError("LEGACY_BRANCH_MAPPING_REQUIRED",
+    "Cabang portal belum memiliki satu padanan cabang SIAGA. Periksa alias pusat sebelum mengirim ulang event.", 422);
+  return matches[0];
 }
 
 export async function applyProvisioningEvent(event: ProvisioningEvent, options: { pool?: Pool; fetchFn?: typeof fetch } = {}) {
@@ -99,7 +139,11 @@ export async function applyProvisioningEvent(event: ProvisioningEvent, options: 
     const systemAdmin = user?.system_role === "ADMIN";
     const existingRole = user?.business_role ?? null;
     // user.updated from Portal only updates identity/status, never overwriting an established local SIAGA role or scope.
-    const preserveLocalRole = !disable && !systemAdmin && event.type === "user.updated" && Boolean(existingRole);
+    // Transition: Portal still holds the placeholder role USER for SIAGA accounts created before the SIAGA role
+    // catalog existed. For an existing account with a valid SIAGA role, keep that role instead of rejecting the event.
+    const legacyPortalRole = isLegacyPortalRole(event.access.role) && isValidHumanBusinessRole(existingRole);
+    const preserveLocalRole = !disable && !systemAdmin && Boolean(existingRole) &&
+      (event.type === "user.updated" || legacyPortalRole);
     const role = disable || systemAdmin
       ? existingRole
       : preserveLocalRole
@@ -114,8 +158,9 @@ export async function applyProvisioningEvent(event: ProvisioningEvent, options: 
           : deriveScopeFromBusinessRole(role);
     const targetBranchCode = systemAdmin || scope === "HO" ? null : branchCode;
     const existingBranch = user?.branch?.trim() && user.branch.trim() !== "-" ? user.branch.trim() : null;
+    const portalBranch = event.user.branch.trim() && event.user.branch.trim() !== "-" ? event.user.branch.trim() : null;
     let assignedBranch = systemAdmin || scope === "HO" ? null : existingBranch;
-    if (!disable && scope === "BRANCH" && (convertBranch || !existingBranch) && (!event.user.branch.trim() || event.user.branch.trim() === "-")) {
+    if (!disable && scope === "BRANCH" && (convertBranch || !existingBranch) && !portalBranch) {
       throw new SpartaIntegrationError("BRANCH_ASSIGNMENT_REQUIRED", "User cabang harus memiliki cabang dari portal.", 422);
     }
     if (convertBranch && !disable && scope === "BRANCH") {
@@ -123,19 +168,8 @@ export async function applyProvisioningEvent(event: ProvisioningEvent, options: 
       const branch = await client.query("SELECT code FROM sparta_master_branches WHERE code=$1 AND is_active=TRUE", [branchCode]);
       if (!branch.rows.length) throw new SpartaIntegrationError("UNKNOWN_PORTAL_BRANCH", "Sinkronkan master cabang sebelum provisioning user.", 503);
       assignedBranch = event.user.branch.trim();
-    } else if (!disable && scope === "BRANCH" && !existingBranch) {
-      const local = await client.query(`SELECT DISTINCT branch AS name FROM users WHERE NULLIF(BTRIM(branch),'') IS NOT NULL
-        UNION SELECT DISTINCT cabang AS name FROM stores WHERE NULLIF(BTRIM(cabang),'') IS NOT NULL`);
-      const names = [...new Set(local.rows.map(row => String(row.name).trim()))];
-      let matches = names.filter(name => normalizePortalAlias(name) === normalizePortalAlias(event.user.branch));
-      if (!matches.length) {
-        const master = parsePortalBranches((await fetchPortalMaster("branches", { fetchFn: options.fetchFn })).data);
-        const target = resolvePortalBranch(branchCode || event.user.branch, master);
-        if (target) matches = names.filter(name => resolvePortalBranch(name, master) === target);
-      }
-      if (matches.length !== 1) throw new SpartaIntegrationError("LEGACY_BRANCH_MAPPING_REQUIRED",
-        "Cabang portal belum memiliki satu padanan cabang SIAGA. Periksa alias pusat sebelum mengirim ulang event.", 422);
-      assignedBranch = matches[0];
+    } else if (!disable && scope === "BRANCH" && portalBranch) {
+      assignedBranch = await resolveLegacyBranch(client, { existingBranch, portalBranch, branchCode, fetchFn: options.fetchFn });
     }
     if (!user) {
       await client.query(`INSERT INTO users (id,external_user_id,nik,name,email,system_role,business_role,scope,

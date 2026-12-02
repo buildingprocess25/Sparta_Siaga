@@ -10,13 +10,16 @@ test("initial replay grants only existing SIAGA entitlements and revokes account
     { id: "inactive", status: "INACTIVE", modules: [{ moduleId: "siaga", role: "USER", isActive: true }] },
     { id: "legacy", status: "ACTIVE", modules: [{ moduleId: "siaga", role: "HO_ADMIN", isActive: true }] },
     { id: "invalid", status: "ACTIVE", modules: [{ moduleId: "siaga", role: "SUPER_ADMIN", isActive: true }] },
+    { id: "placeholder", status: "ACTIVE", modules: [{ moduleId: "siaga", role: "USER", isActive: true }] },
   ]);
   assert.deepEqual(plan.events, [
     { userId: "maintenance-only", type: "access.revoked" },
     { userId: "active", type: "access.granted" },
     { userId: "revoked", type: "access.revoked" },
     { userId: "inactive", type: "user.deactivated" },
+    { userId: "placeholder", type: "access.granted" },
   ]);
+  assert.deepEqual(plan.legacyUserRole, ["placeholder"]);
   assert.deepEqual(plan.invalid, [
     { userId: "legacy", role: "HO_ADMIN" },
     { userId: "invalid", role: "SUPER_ADMIN" },

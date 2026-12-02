@@ -70,7 +70,7 @@ function database(respond: (sql: string, values: unknown[]) => Record<string, un
 function existingUser(patch: Record<string, unknown> = {}) {
   return { id: "siaga-1", external_user_id: "portal-1", nik: "123", email: "user@example.test", name: "User lama",
     source: "SPARTA", status: "ACTIVE", sso_status: "ACTIVE", system_role: "USER", business_role: "bes",
-    scope: "BRANCH", branch: "Nama lama", branch_code: "KZ01", token_version: 2, ...patch };
+    scope: "BRANCH", branch: "CIKOKOL", branch_code: "KZ01", token_version: 2, ...patch };
 }
 function masterFetch(stores: unknown[] = [store]): typeof fetch {
   return (async input => Response.json({ data: String(input).includes("/branches") ? [branch] : stores,
@@ -235,6 +235,23 @@ test("unknown incoming role cannot replace an existing user's role", async () =>
   await assert.rejects(applyProvisioningEvent(event({ access: { isActive: true, role: "SUPER_ADMIN" } }), { pool: db.pool }), /katalog/);
   assert.equal(db.calls.at(-1)?.sql, "ROLLBACK");
 });
+test("transition: Portal placeholder role USER keeps the local role and scope of an existing account", async () => {
+  const db = database(sql => sql.startsWith("SELECT * FROM users")
+    ? [existingUser({ business_role: "bmc", scope: "BRANCH", status: "INACTIVE", sso_status: "BLOCKED", source: "SPARTA_SSO" })] : []);
+  await applyProvisioningEvent(event({ type: "access.granted", access: { isActive: true, role: "USER" } }), { pool: db.pool });
+  const update = db.calls.find(call => call.sql.startsWith("UPDATE users"))!;
+  assert.equal(update.values[11], "bmc");
+  assert.equal(update.values[12], "BRANCH");
+  assert.deepEqual(update.values.slice(7, 9), ["ACTIVE", "ACTIVE"]);
+});
+test("transition: Portal placeholder role USER cannot create an account or keep an invalid local role", async () => {
+  const fresh = database();
+  await assert.rejects(applyProvisioningEvent(event({ access: { isActive: true, role: "USER" } }), { pool: fresh.pool }), /katalog/);
+  assert.ok(!fresh.calls.some(call => call.sql.includes("INSERT INTO users")));
+  const legacy = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ business_role: "tim_toko" })] : []);
+  await assert.rejects(applyProvisioningEvent(event({ access: { isActive: true, role: "USER" } }), { pool: legacy.pool }), /katalog/);
+  assert.equal(legacy.calls.at(-1)?.sql, "ROLLBACK");
+});
 test("active legacy accounts also require a valid role and branch at SSO login", async () => {
   const db = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ branch: null })] : []);
   assert.equal((await matchSsoIdentityToSiagaUser({ spartaUserId: "portal-1", access: ["siaga"] }, { pool: db.pool })).status, "PENDING_REVIEW");
@@ -253,13 +270,13 @@ test("access.granted applies the portal role and revokes old sessions without ch
   assert.ok(db.calls.some(call => call.sql.startsWith("UPDATE user_sessions")));
   assert.ok(!db.calls.some(call => /(?:UPDATE|INSERT INTO|DELETE FROM) (?:role_permissions|user_permission_overrides)/.test(call.sql)));
 });
-test("user.updated preserves local business_role, scope, and legacy branch without overwriting permission tables", async () => {
-  const db = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ business_role: "bmc", scope: "BRANCH", branch: "CABANG LAMA" })] : []);
-  await applyProvisioningEvent(event({ type: "user.updated", access: { isActive: true, role: "ADMIN" } }), { pool: db.pool });
+test("user.updated preserves local business_role, scope, and an alias-equivalent legacy branch without overwriting permission tables", async () => {
+  const db = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ business_role: "bmc", scope: "BRANCH", branch: "G001" })] : []);
+  await applyProvisioningEvent(event({ type: "user.updated", access: { isActive: true, role: "ADMIN" } }), { pool: db.pool, fetchFn: masterFetch() });
   const update = db.calls.find(call => call.sql.startsWith("UPDATE users"))!;
   assert.equal(update.values[11], "bmc");
   assert.equal(update.values[12], "BRANCH");
-  assert.equal(update.values[13], "CABANG LAMA");
+  assert.equal(update.values[13], "G001");
   assert.equal(update.values[10], 0);
   assert.ok(!db.calls.some(call => call.sql.startsWith("UPDATE user_sessions")));
   assert.ok(!db.calls.some(call => /(?:UPDATE|INSERT INTO|DELETE FROM) (?:role_permissions|user_permission_overrides)/.test(call.sql)));
@@ -388,18 +405,60 @@ test("SSO exchange reads portal v2 while keeping v1 compatibility", async () => 
 });
 
 
-test("early provisioning preserves the legacy branch and sessions for an unchanged role", async () => {
+test("early provisioning preserves a merged legacy branch and sessions for an unchanged role", async () => {
   const db = database(sql => {
     if (/sparta_master_branches/.test(sql)) assert.fail("Early provisioning must not require branch master");
     return sql.startsWith("SELECT * FROM users") ? [existingUser({ branch: "BALARAJA", branch_code: undefined })] : [];
   });
-  await applyProvisioningEvent(event({ type: "user.updated", access: { isActive: true, role: "BES" } }), { pool: db.pool });
+  const merged = { ...branch, aliases: [...branch.aliases, "BALARAJA"] };
+  const fetchFn = (async () => Response.json({ data: [merged], meta: { syncedAt: new Date(now).toISOString(), count: 1 } })) as typeof fetch;
+  await applyProvisioningEvent(event({ type: "user.updated", access: { isActive: true, role: "BES" } }), { pool: db.pool, fetchFn });
   const update = db.calls.find(call => call.sql.startsWith("UPDATE users"))!;
   assert.match(update.sql, /pending_portal_branch=/);
   assert.equal(update.values[13], "BALARAJA");
   assert.ok(!/\bbranch_code\s*=/.test(update.sql));
   assert.equal(update.values[10], 0);
   assert.ok(!db.calls.some(call => /UPDATE user_sessions/.test(call.sql)));
+});
+const banjarmasin: PortalBranch = { code: "BJM1", name: "BANJARMASIN", aliases: [], isActive: true, updatedAt: new Date(now).toISOString() };
+function branchFetch(branches: PortalBranch[]): typeof fetch {
+  return (async () => Response.json({ data: branches, meta: { syncedAt: new Date(now).toISOString(), count: branches.length } })) as typeof fetch;
+}
+function moveEvent(type: "user.updated" | "access.granted", target: { branch: string; branchCode: string }) {
+  return event({ type, access: { isActive: true, role: "BMS" }, user: { ...event().user, ...target } });
+}
+test("portal branch transfer moves an existing user and revokes their sessions", async () => {
+  for (const type of ["user.updated", "access.granted"] as const) {
+    const db = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ business_role: "bms", branch: "CIKOKOL" })] : [],
+      ["CIKOKOL", "BANJARMASIN"]);
+    await applyProvisioningEvent(moveEvent(type, { branch: "BANJARMASIN", branchCode: "BJM1" }), { pool: db.pool, fetchFn: branchFetch([branch, banjarmasin]) });
+    const update = db.calls.find(call => call.sql.startsWith("UPDATE users"))!;
+    assert.equal(update.values[13], "BANJARMASIN");
+    assert.equal(update.values[10], 1);
+    assert.ok(db.calls.some(call => call.sql.startsWith("UPDATE user_sessions SET is_revoked=TRUE")));
+    assert.ok(!/\bbranch_code\s*=/.test(update.sql));
+  }
+});
+test("portal branch transfer resolves the target through a portal alias", async () => {
+  const db = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ business_role: "bms", branch: "BANJARMASIN" })] : [],
+    ["BANJARMASIN", "G001"]);
+  await applyProvisioningEvent(moveEvent("user.updated", { branch: "CIKOKOL", branchCode: "KZ01" }), { pool: db.pool, fetchFn: branchFetch([branch, banjarmasin]) });
+  assert.equal(db.calls.find(call => call.sql.startsWith("UPDATE users"))!.values[13], "G001");
+});
+test("portal branch transfer without a single SIAGA match fails instead of keeping stale access", async () => {
+  const surabaya: PortalBranch = { code: "SBY1", name: "SURABAYA", aliases: [], isActive: true, updatedAt: new Date(now).toISOString() };
+  const db = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ business_role: "bms", branch: "CIKOKOL" })] : []);
+  await assert.rejects(
+    applyProvisioningEvent(moveEvent("user.updated", { branch: "SURABAYA", branchCode: "SBY1" }), { pool: db.pool, fetchFn: branchFetch([branch, surabaya]) }),
+    (error: { code?: string; status?: number }) => error.code === "LEGACY_BRANCH_MAPPING_REQUIRED" && error.status === 422);
+  assert.equal(db.calls.at(-1)?.sql, "ROLLBACK");
+  assert.ok(!db.calls.some(call => call.sql.startsWith("UPDATE users")));
+});
+test("existing branch user keeps their branch when portal sends no branch", async () => {
+  const db = database(sql => sql.startsWith("SELECT * FROM users") ? [existingUser({ business_role: "bms", branch: "CIKOKOL" })] : []);
+  const fetchFn = (async () => { assert.fail("Portal master must not be called"); }) as typeof fetch;
+  await applyProvisioningEvent(moveEvent("user.updated", { branch: "-", branchCode: "" }), { pool: db.pool, fetchFn });
+  assert.equal(db.calls.find(call => call.sql.startsWith("UPDATE users"))!.values[13], "CIKOKOL");
 });
 test("early new user provisioning assigns an existing legacy branch automatically", async () => {
   const db = database();

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { CANONICAL_HUMAN_ROLES } from "../lib/role-catalog";
-import { initialProvisioningRole } from "../lib/sparta-provisioning";
+import { initialProvisioningRole, isLegacyPortalRole } from "../lib/sparta-provisioning";
 
 type PortalUser = {
   id: string;
@@ -22,17 +22,22 @@ type PortalDatabase = {
 export function planSiagaReplay(users: PortalUser[]) {
   const events: Array<{ userId: string; type: "access.granted" | "access.revoked" | "user.deactivated" }> = [];
   const invalid: Array<{ userId: string; role: string }> = [];
+  const legacyUserRole: string[] = [];
   for (const user of users) {
     const access = user.modules.find(module => module.moduleId === "siaga");
     if (!access) { events.push({ userId: user.id, type: "access.revoked" }); continue; }
     if (user.status !== "ACTIVE") events.push({ userId: user.id, type: "user.deactivated" });
     else if (!access.isActive) events.push({ userId: user.id, type: "access.revoked" });
-    else {
+    else if (isLegacyPortalRole(access.role)) {
+      // The receiver keeps the local role for existing accounts and rejects new ones (422).
+      events.push({ userId: user.id, type: "access.granted" });
+      legacyUserRole.push(user.id);
+    } else {
       try { initialProvisioningRole(access.role); events.push({ userId: user.id, type: "access.granted" }); }
       catch { invalid.push({ userId: user.id, role: access.role }); }
     }
   }
-  return { events, invalid };
+  return { events, invalid, legacyUserRole };
 }
 
 async function main() {
@@ -66,6 +71,7 @@ async function main() {
       granted: plan.events.filter(e => e.type === "access.granted").length,
       revoked: plan.events.filter(e => e.type === "access.revoked").length,
       deactivated: plan.events.filter(e => e.type === "user.deactivated").length,
+      legacyUserRole: plan.legacyUserRole.length,
       invalidRoles: plan.invalid };
     if (!apply) { console.log(JSON.stringify(summary, null, 2)); return; }
     if (plan.invalid.length) throw new Error("INVALID_SIAGA_ROLES_RUN_PREVIEW");

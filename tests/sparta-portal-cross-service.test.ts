@@ -299,7 +299,7 @@ test("SIAGA integrates with the actual login-sparta routers and provisioning wor
       assert.equal(portalUsers[0].modules[0].isActive, false);
       assert.equal(portalUsers[0].modules[0].role, "BMC");
     });
-    await t.test("Portal user.updated via ProvisioningWorker preserves SIAGA local role and legacy branch", async () => {
+    await t.test("Portal user.updated via ProvisioningWorker preserves SIAGA local role and an alias-equivalent legacy branch", async () => {
       const secret = "test-only-provisioning-shared-secret-32";
       const dbCalls: Array<{ sql: string; values: unknown[] }> = [];
       const fakeClient = {
@@ -330,6 +330,11 @@ test("SIAGA integrates with the actual login-sparta routers and provisioning wor
         release() {},
       };
       const fakePool = { query: fakeClient.query, connect: async () => fakeClient } as unknown as Pool;
+      // BALARAJA is a merged branch: Portal lists it as an alias of CIKOKOL (KZ01).
+      const branchMasterFetch = (async () => Response.json({
+        data: [{ code: "KZ01", name: "CIKOKOL", aliases: ["BALARAJA"], isActive: true, updatedAt: date.toISOString() }],
+        meta: { syncedAt: date.toISOString(), count: 1 },
+      })) as typeof fetch;
       const workerEvent = {
         eventId: "event-user-updated-1",
         type: "user.updated" as const,
@@ -352,7 +357,7 @@ test("SIAGA integrates with the actual login-sparta routers and provisioning wor
           const headers = new Headers(init.headers);
           verifyProvisioningRequest(raw, headers, secret);
           const parsed = parseProvisioningEvent(JSON.parse(raw), headers.get("x-sparta-event-id"));
-          await applyProvisioningEvent(parsed, { pool: fakePool });
+          await applyProvisioningEvent(parsed, { pool: fakePool, fetchFn: branchMasterFetch });
           return new Response(null, { status: 200 });
         },
       });
