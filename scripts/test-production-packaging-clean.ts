@@ -261,8 +261,11 @@ async function runPackagingVerification() {
   // Section 4: Dockerfile Defense-in-depth Check
   console.log('\n--- SECTION 4: Dockerfile Multi-stage Prune Check ---');
   const dockerfileContent = fs.readFileSync('Dockerfile', 'utf8');
-  const hasDefensivePrune = dockerfileContent.includes('public/simulasi-uat') && 
-                            dockerfileContent.includes('orig_INC-TEST*') &&
+  // INC-TEST photos are covered either by their own patterns or by pruning the whole public/uploads directory.
+  const prunesIncTestPhotos = dockerfileContent.includes('orig_INC-TEST*') ||
+                              /^\s*public\/uploads\s*\\?\s*$/m.test(dockerfileContent);
+  const hasDefensivePrune = dockerfileContent.includes('public/simulasi-uat') &&
+                            prunesIncTestPhotos &&
                             dockerfileContent.includes('tests');
   console.log(`Status: ${hasDefensivePrune ? '✔ PASS' : '❌ FAIL'} (Dockerfile contains defensive pre-build pruning)`);
 
