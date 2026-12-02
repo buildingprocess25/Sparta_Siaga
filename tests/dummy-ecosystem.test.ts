@@ -1138,8 +1138,9 @@ test("migration 001..017 dan bundle SQL konsisten LF tanpa CRLF serta tercakup .
   assert.equal(bundleSql.includes("\r\n"), false);
 
   const gitattributes = fs.readFileSync(path.join(process.cwd(), ".gitattributes"), "utf8");
-  assert.ok(gitattributes.includes("database/migrations/00*.sql text eol=lf"));
-  assert.ok(gitattributes.includes("database/migrations/01[0-7]_*.sql text eol=lf"));
+  const allMigrationsLf = gitattributes.includes("database/migrations/*.sql text eol=lf");
+  assert.ok(allMigrationsLf || gitattributes.includes("database/migrations/00*.sql text eol=lf"));
+  assert.ok(allMigrationsLf || gitattributes.includes("database/migrations/01[0-7]_*.sql text eol=lf"));
   assert.ok(gitattributes.includes("database/dummy/bundles/*.sql text eol=lf"));
 });
 

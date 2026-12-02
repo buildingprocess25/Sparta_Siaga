@@ -107,7 +107,7 @@ Balasan gagal yang perlu dikenali:
 - Role legacy (`ho_admin`, `gm_ho`, `sm_ho`), nonaktif (`tim_toko`, `rekanan`), dan `SYSTEM_ADMIN` tidak dapat diberikan lewat Portal.
 - Manajemen user operasional dipusatkan di Portal. Menu Manajemen Pengguna SIAGA bersifat informasional, tetapi **Hak Akses Role** dan **Akses Khusus User** tetap dikelola di SIAGA.
 - Akun lama dicocokkan lewat Portal ID → NIK → email. ID lokal dan histori laporan dipertahankan.
-- Akun `SYSTEM_ADMIN` darurat lokal dilindungi dari SSO dan provisioning sampai pengganti terverifikasi.
+- Akun `SYSTEM_ADMIN` darurat lokal **boleh masuk lewat SSO** bila identitas Portal (mis. `siaga@admin.com`) hanya cocok dengan akun itu dan statusnya ACTIVE, tanpa ditautkan ke ID Portal atau diubah. Provisioning tetap mengabaikannya, sehingga Portal tidak bisa mengubah atau menonaktifkannya. (Koreksi 2 Des 2026: rilis provisioning sempat memblokir akun ini dari SSO, sehingga admin SIAGA tidak bisa masuk sama sekali di Production.)
 - Tahap user dipisah dari tahap konversi cabang/toko. `SPARTA_BRANCH_MASTER_ENABLED=false` dan `STORE_MASTER_SOURCE` tidak `portal` sampai konversi disetujui.
 - Migration `019` (gabungan lama) diarsipkan di `database/migrations-archive/` dan **tidak boleh** dijalankan.
 
@@ -119,9 +119,10 @@ Sumber keputusan terbaru: [SIAGA_SSO_ACTIVATION.md](./SIAGA_SSO_ACTIVATION.md) (
 |---|---|---|
 | Kode SSO + provisioning SIAGA | **Selesai di `dev`** | Receiver, identitas, proteksi admin darurat, pencabutan sesi |
 | Tes otomatis | **Lulus (dilaporkan)** | 64 tes integrasi di checklist; 119/119 dilaporkan pada checkpoint integrasi. Belum diulang di sesi ini. Portal dan database hanya disimulasikan |
-| Migration `018` + `020` di `siaga` | **Belum** | Audit ledger terakhir: `001`–`015` APPLIED, `016`–`017` drift sudah dipulihkan di file lokal, `018`/`020` PENDING, `021` deferred |
-| Deploy receiver ke Production | **Belum** | `origin/main` tidak memiliki `app/internal/sparta/provision` |
-| Paket sisi Portal untuk SIAGA | **Draf siap, belum commit** | Working tree `login-sparta` (basis `master` @ `b8fb4da`): migration `20261202100000_siaga_module_roles`, `seed.ts`, `set-provisioning-url.ts`, `prisma/ops/provisioning-siaga.sql`, mock role, bagian "Role SIAGA" di kontrak, `sparta-siaga-sso-checklist.md`, entri `sisa-plan-sparta.md`. Mengikuti pola Building (`34af012`) |
+| Migration `018` + `020` di `siaga` | **Selesai (2 Des 2026)** | Dijalankan dari terminal container dengan `--include-user-stage` setelah backup dan preflight (tanpa ID Portal ganda). `001`–`017` APPLIED tanpa drift, `021` tetap PENDING/deferred |
+| Deploy receiver ke Production | **Selesai (2 Des 2026)** | PR #11 dan PR perbaikan CI di-merge ke `main`; `POST /internal/sparta/provision` membalas `401 INVALID_SIGNATURE` untuk request tanpa tanda tangan, artinya receiver hidup dan `SPARTA_PROVISIONING_SECRET` terpasang |
+| Aktivasi Portal → SIAGA | **Aktif (2 Des 2026)** | PR Portal #2 di-merge; migration `20261202100000_siaga_module_roles` diterapkan (satu-satunya yang tertunda); `set-provisioning-url.ts --module=SIAGA --apply` berhasil tanpa peringatan secret. Menunggu uji satu akun |
+| Paket sisi Portal untuk SIAGA | **Selesai (PR #2)** | Working tree `login-sparta` (basis `master` @ `b8fb4da`): migration `20261202100000_siaga_module_roles`, `seed.ts`, `set-provisioning-url.ts`, `prisma/ops/provisioning-siaga.sql`, mock role, bagian "Role SIAGA" di kontrak, `sparta-siaga-sso-checklist.md`, entri `sisa-plan-sparta.md`. Mengikuti pola Building (`34af012`) |
 | Role `USER` 563 akses lama di Portal | **Tidak lagi menghalangi** | Aturan transisi di SIAGA: `USER` untuk akun lama mempertahankan role lokal; rapikan bertahap lewat Manajemen User Portal |
 | `provisioningUrl`, secret, worker Portal | **Belum terverifikasi** | Membutuhkan pemeriksaan DB/env Portal |
 | Replay awal + uji satu user | **Belum** | – |

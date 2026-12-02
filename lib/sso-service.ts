@@ -213,6 +213,28 @@ export function isApprovedRoleAndBranch(user: {
  * - Safe Just-In-Time activation for PENDING_SSO_GRANT candidates upon verified grant.
  * - Enforces strict rejection for BLOCKED, UNMATCHED_SSO, PENDING_REVIEW, and INACTIVE.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toSsoUserModel(row: any): UserModel {
+  return {
+    id: row.id,
+    externalUserId: row.external_user_id,
+    nik: row.nik,
+    name: row.name,
+    email: row.email,
+    systemRole: row.system_role,
+    businessRole: row.business_role,
+    scope: row.scope,
+    branch: row.branch,
+    branchCode: row.branch_code ?? null,
+    status: row.status,
+    source: row.source || "SSO",
+    ssoStatus: row.sso_status !== undefined ? row.sso_status : null,
+    tokenVersion: row.token_version ? Number(row.token_version) : 1,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export async function matchSsoIdentityToSiagaUser(
   ssoUser: SsoExchangeUser,
   options: { pool?: Pick<Pool, "query"> } = {}
@@ -248,10 +270,24 @@ export async function matchSsoIdentityToSiagaUser(
 
   const eligibleRows = rows.filter((r) => !isLocalEmergencySystemAdmin(r));
   if (eligibleRows.length === 0) {
-    return {
-      status: "NOT_FOUND",
-      reason: "Akun SYSTEM_ADMIN darurat lokal dilindungi dan tidak dapat ditautkan atau diakses melalui login SSO.",
-    };
+    // The Portal identity matches only the local emergency System Administrator. It may sign in through
+    // SSO (as before the provisioning release), but is never linked to the Portal ID or modified here;
+    // provisioning also ignores it, so the Portal cannot change or deactivate this account.
+    let adminRow;
+    try {
+      adminRow = selectSpartaIdentity(rows, { spartaUserId: ssoId, employeeId: nik, email });
+    } catch (error) {
+      if (error instanceof SpartaIntegrationError) return { status: "AMBIGUOUS", reason: error.message };
+      throw error;
+    }
+    if (!adminRow || !isLocalEmergencySystemAdmin(adminRow)) {
+      return { status: "NOT_FOUND", reason: "Identitas SSO tidak ditemukan." };
+    }
+    const adminUser = toSsoUserModel(adminRow);
+    if (adminUser.status !== "ACTIVE") {
+      return { status: "INACTIVE", user: adminUser, reason: `Akun '${adminUser.name}' berstatus nonaktif di database SIAGA.` };
+    }
+    return { status: "MATCHED", user: adminUser };
   }
 
   let row;
@@ -268,24 +304,7 @@ export async function matchSsoIdentityToSiagaUser(
       reason: "Akun SYSTEM_ADMIN darurat lokal dilindungi dan tidak dapat ditautkan atau diakses melalui login SSO.",
     };
   }
-  const user: UserModel = {
-    id: row.id,
-    externalUserId: row.external_user_id,
-    nik: row.nik,
-    name: row.name,
-    email: row.email,
-    systemRole: row.system_role,
-    businessRole: row.business_role,
-    scope: row.scope,
-    branch: row.branch,
-    branchCode: row.branch_code ?? null,
-    status: row.status,
-    source: row.source || "SSO",
-    ssoStatus: row.sso_status !== undefined ? row.sso_status : null,
-    tokenVersion: row.token_version ? Number(row.token_version) : 1,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
+  const user = toSsoUserModel(row);
 
   // 1. Deactivated roles: tim_toko and rekanan are blocked from application access
   const DEACTIVATED_BUSINESS_ROLES = ["tim_toko", "rekanan"];
