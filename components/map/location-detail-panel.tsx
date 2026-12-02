@@ -20,7 +20,7 @@ import {
   Activity,
   Loader2,
 } from "lucide-react";
-import { Store as StoreType } from "@/types/store";
+import { Store as StoreType, getStoreOwnershipLabel } from "@/types/store";
 import type { AhoStoreDetailResponse } from "@/lib/maintenance-aho-db";
 import { getAhoColor } from "@/lib/aho-utils";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -30,6 +30,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { StoreWeatherSection } from "./store-weather-section";
 
 export type FacilityDetail = {
   id: string;
@@ -176,6 +177,14 @@ export function LocationDetailPanel({
     : "Toko Alfamart";
   const branchName = facility?.branch_id || location?.cabang || "Belum dipetakan";
   const isMapped = Boolean(facility?.mapping_verified_at || (!isFacility && location?.cabang));
+  const branchCode = !isFacility ? location?.branch_code?.trim() : undefined;
+  const branchLabel =
+    branchCode && branchCode.toUpperCase() !== branchName.toUpperCase() ? `${branchName} (${branchCode})` : branchName;
+  const hasValidCoords =
+    typeof location?.latitude === "number" &&
+    typeof location?.longitude === "number" &&
+    Number.isFinite(location.latitude) &&
+    Number.isFinite(location.longitude);
 
   // Determine standardized operational terminology (antislop & SPARTA guidelines)
   const getTerminologyBadge = () => {
@@ -430,12 +439,17 @@ export function LocationDetailPanel({
               <span className="text-xs font-mono text-muted-foreground font-semibold">
                 {locCode}
               </span>
+              {!isFacility && location.fr_type && (
+                <Badge variant="secondary" className="text-[10px] uppercase font-semibold">
+                  {getStoreOwnershipLabel(location.fr_type)}
+                </Badge>
+              )}
             </div>
             <h2 className="text-sm font-semibold text-foreground truncate" title={locName}>
               {locName}
             </h2>
             <p className="text-xs text-muted-foreground truncate mt-0.5">
-              {location.alamat || (isFacility ? "Master Fasilitas Logistik" : "Jaringan Toko Alfamart")}
+              {location.alamat?.trim() || (isFacility ? "Master Fasilitas Logistik" : "Alamat belum tersedia di master toko")}
             </p>
           </div>
 
@@ -501,7 +515,7 @@ export function LocationDetailPanel({
                   Cabang
                 </span>
                 <strong className={`block truncate ${isMapped ? "text-foreground" : "text-amber-600"}`}>
-                  {branchName}
+                  {branchLabel}
                 </strong>
               </div>
               <div className="p-2.5 rounded-lg border border-border bg-muted/30">
@@ -509,7 +523,9 @@ export function LocationDetailPanel({
                   Koordinat
                 </span>
                 <span className="font-mono text-muted-foreground block truncate">
-                  {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)}
+                  {hasValidCoords
+                    ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
+                    : "Koordinat belum tersedia"}
                 </span>
               </div>
             </div>
@@ -673,6 +689,15 @@ export function LocationDetailPanel({
                   </p>
                 </CardContent>
               </Card>
+            )}
+
+            {!isFacility && hasValidCoords && (
+              <StoreWeatherSection
+                latitude={location.latitude}
+                longitude={location.longitude}
+                storeId={location.id}
+                storeName={location.nama_toko}
+              />
             )}
 
             {/* Facility Verification Card */}

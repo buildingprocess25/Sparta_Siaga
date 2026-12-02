@@ -19,7 +19,6 @@ import { SiagaProvider } from "@/components/layout/siaga-context";
 import { StoreVerificationModal } from "@/components/incident/store-verification-modal";
 import { ManualIncidentModal } from "@/components/incident/manual-incident-modal";
 import { MaintenanceTrackingModal } from "@/components/incident/maintenance-tracking-modal";
-import { StoreDetailSheet } from "@/components/store/store-detail-sheet";
 import { AffectedStoresSheet } from "@/components/disaster/affected-stores-sheet";
 import { SpotlightSearch } from "@/components/search/spotlight-search";
 import { NotificationCenterSheet } from "@/components/notifications/notification-center-sheet";
@@ -1041,13 +1040,6 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
         onClose={() => setSelectedReadOnlyIncident(null)}
         onUpdateProgress={() => {}}
         isReadOnly={true}
-      />
-
-      {/* Store Detail Drawer */}
-      <StoreDetailSheet
-        store={selectedStore}
-        onClose={() => setSelectedStore(null)}
-        theme={theme}
       />
 
       {/* Affected Stores Sheet */}
