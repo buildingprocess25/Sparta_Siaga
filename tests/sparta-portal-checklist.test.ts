@@ -1023,7 +1023,7 @@ test("evaluateEarthquakeV1MmiWorkflow propagates branch_code and getStoreOwnersh
   assert.equal(getStoreOwnership(evaluation.allEvaluatedStores[0].fr_type), "UNKNOWN");
 });
 
-test("SSO login identity matching excludes local emergency SYSTEM_ADMIN while keeping SSO users linkable", async () => {
+test("SSO login lets the local emergency SYSTEM_ADMIN sign in without linking or mutating it, and keeps SSO users linkable", async () => {
   const localAdminNull = existingUser({
     id: "usr_sysadmin_local",
     external_user_id: null,
@@ -1040,16 +1040,35 @@ test("SSO login identity matching excludes local emergency SYSTEM_ADMIN while ke
   assert.equal(isLocalEmergencySystemAdmin(localAdminNull), true);
   assert.equal(isLocalEmergencySystemAdmin({ ...localAdminNull, source: "SPARTA" }), false);
 
-  // Reject LOCAL ADMIN across null, ACTIVE, and PENDING_SSO_GRANT sso_status without running any UPDATE
+  // An active LOCAL ADMIN signs in via SSO across sso_status values, without any UPDATE (no Portal ID link)
   for (const ssoStatus of [null, "ACTIVE", "PENDING_SSO_GRANT"] as const) {
     const db = database(sql => sql.startsWith("SELECT * FROM users") ? [{ ...localAdminNull, sso_status: ssoStatus }] : []);
     const res = await matchSsoIdentityToSiagaUser(
-      { spartaUserId: "portal-attacker", employeeId: "0001", email: "admin.darurat@sat.co.id", access: ["siaga"] },
+      { spartaUserId: "portal-admin", employeeId: "0001", email: "admin.darurat@sat.co.id", access: ["siaga"] },
       { pool: db.pool }
     );
-    assert.equal(res.status, "NOT_FOUND");
-    assert.ok(!db.calls.some(call => call.sql.startsWith("UPDATE users")));
+    assert.equal(res.status, "MATCHED");
+    assert.equal(res.user?.id, "usr_sysadmin_local");
+    assert.equal(res.user?.systemRole, "ADMIN");
+    assert.ok(!db.calls.some(call => call.sql.startsWith("UPDATE")));
   }
+
+  // An inactive LOCAL ADMIN is refused
+  const inactiveDb = database(sql => sql.startsWith("SELECT * FROM users") ? [{ ...localAdminNull, status: "INACTIVE" }] : []);
+  const inactiveRes = await matchSsoIdentityToSiagaUser(
+    { spartaUserId: "portal-admin", email: "admin.darurat@sat.co.id", access: ["siaga"] },
+    { pool: inactiveDb.pool }
+  );
+  assert.equal(inactiveRes.status, "INACTIVE");
+  assert.ok(!inactiveDb.calls.some(call => call.sql.startsWith("UPDATE")));
+
+  // A LOCAL ADMIN already linked to another Portal ID is not taken over
+  const linkedDb = database(sql => sql.startsWith("SELECT * FROM users") ? [{ ...localAdminNull, external_user_id: "portal-owner" }] : []);
+  const linkedRes = await matchSsoIdentityToSiagaUser(
+    { spartaUserId: "portal-other", email: "admin.darurat@sat.co.id", access: ["siaga"] },
+    { pool: linkedDb.pool }
+  );
+  assert.equal(linkedRes.status, "AMBIGUOUS");
 
   // If both a LOCAL SYSTEM_ADMIN and a SPARTA SSO user share email/NIK, cleanly select the SSO user
   const ssoUser = existingUser({

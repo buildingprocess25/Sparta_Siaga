@@ -107,7 +107,7 @@ Balasan gagal yang perlu dikenali:
 - Role legacy (`ho_admin`, `gm_ho`, `sm_ho`), nonaktif (`tim_toko`, `rekanan`), dan `SYSTEM_ADMIN` tidak dapat diberikan lewat Portal.
 - Manajemen user operasional dipusatkan di Portal. Menu Manajemen Pengguna SIAGA bersifat informasional, tetapi **Hak Akses Role** dan **Akses Khusus User** tetap dikelola di SIAGA.
 - Akun lama dicocokkan lewat Portal ID → NIK → email. ID lokal dan histori laporan dipertahankan.
-- Akun `SYSTEM_ADMIN` darurat lokal dilindungi dari SSO dan provisioning sampai pengganti terverifikasi.
+- Akun `SYSTEM_ADMIN` darurat lokal **boleh masuk lewat SSO** bila identitas Portal (mis. `siaga@admin.com`) hanya cocok dengan akun itu dan statusnya ACTIVE, tanpa ditautkan ke ID Portal atau diubah. Provisioning tetap mengabaikannya, sehingga Portal tidak bisa mengubah atau menonaktifkannya. (Koreksi 2 Des 2026: rilis provisioning sempat memblokir akun ini dari SSO, sehingga admin SIAGA tidak bisa masuk sama sekali di Production.)
 - Tahap user dipisah dari tahap konversi cabang/toko. `SPARTA_BRANCH_MASTER_ENABLED=false` dan `STORE_MASTER_SOURCE` tidak `portal` sampai konversi disetujui.
 - Migration `019` (gabungan lama) diarsipkan di `database/migrations-archive/` dan **tidak boleh** dijalankan.
 
