@@ -84,6 +84,11 @@ test("Geist fonts replace Inter", () => {
   assert.doesNotMatch(layout, /\bInter\b/);
 });
 
+test("app shell has no hardcoded hex colours", () => {
+  const matches = read("components/layout/incident-app-shell.tsx").match(/#[0-9a-fA-F]{6}\b/g) ?? [];
+  assert.deepEqual(matches, []);
+});
+
 test("shadcn icon library is lucide", () => {
   assert.equal(JSON.parse(read("components.json")).iconLibrary, "lucide");
 });
