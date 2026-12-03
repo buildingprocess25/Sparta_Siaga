@@ -37,12 +37,12 @@ Pola Engineering: OAuth2 + refresh token, server-only. Fungsi: `ensureFolderPath
 ### Struktur folder
 
 ```
-<root SIAGA>/<CABANG>/<No. Laporan> - <Nama Lokasi>/
+<root DOKUMEN SPARTA>/<CABANG>/SIAGA/<No. Laporan> - <Nama Lokasi>/
   01 Pemeriksaan/   02 Kesiapan Kerja/   03 Progres/   04 Milestone/
   <No. Laporan> - Laporan Final.pdf
 ```
 
-Segmen disanitasi seperti `sanitizeDriveSegment` Engineering.
+Root `DOKUMEN SPARTA` dipakai bersama modul SPARTA lain. Tiap modul punya folder sendiri di dalam folder cabang (`Engineering`, `PJUM Sparta-Maintenance`, `DC Development`, `Toko`), jadi SIAGA memakai folder `SIAGA`. Segmen disanitasi seperti `sanitizeDriveSegment` Engineering. Pencarian folder yang sama dari upload paralel dibagi dalam satu proses agar tidak terbentuk folder ganda.
 
 ### Registri file (migration `022_drive_file_registry.sql`)
 

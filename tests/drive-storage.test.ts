@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { getDriveConfig } from "../lib/google-drive/client";
 import { sanitizeDriveSegment, storedFileFolderSegments, finalPdfFileName } from "../lib/google-drive/folder-policy";
+import { ensureDriveFolder } from "../lib/google-drive/files";
+import type { drive_v3 } from "googleapis";
 import type { StoredFileRecord, StoredFileRegistry } from "../lib/storage/stored-file-registry";
 import { readStoredFile, storeFile, syncPendingFiles, type StoredFileDeps } from "../lib/storage/stored-file-service";
 
@@ -78,7 +80,7 @@ test("synced upload moves the local copy into the cache and reads back from it",
   assert.equal(outcome, "SYNCED");
   assert.equal(registry.rows.get("wm_LAP-1_1_a.jpg")?.syncStatus, "SYNCED");
   assert.equal(await exists(localPath), false, "local copy leaves the volume after a verified upload");
-  assert.deepEqual(folders[0], ["BANDUNG", "LAP-1 - Toko A-B", "01 Pemeriksaan"]);
+  assert.deepEqual(folders[0], ["BANDUNG", "SIAGA", "LAP-1 - Toko A-B", "01 Pemeriksaan"]);
   assert.equal((await readStoredFile("wm_LAP-1_1_a.jpg", deps))?.toString(), "photo-bytes");
 });
 
@@ -173,6 +175,33 @@ test("dummy environment never uses the actual Drive root", () => {
 test("folder segments are sanitized and the final PDF sits in the report folder", () => {
   assert.equal(sanitizeDriveSegment("  a/b\\c   d "), "a-b-c d");
   assert.equal(sanitizeDriveSegment(""), "-");
-  assert.deepEqual(storedFileFolderSegments("final_pdf", { branch: null, reportId: "LAP/9", locationName: null }), ["-", "LAP-9"]);
+  assert.deepEqual(storedFileFolderSegments("final_pdf", { branch: null, reportId: "LAP/9", locationName: null }), ["-", "SIAGA", "LAP-9"]);
   assert.equal(finalPdfFileName("LAP-9"), "LAP-9 - Laporan Final.pdf");
+});
+
+test("parallel uploads to the same report create each folder only once", async () => {
+  const existing = new Map<string, string>();
+  let creates = 0;
+  const drive = {
+    files: {
+      list: async ({ q }: { q: string }) => {
+        const [, parent, name] = q.match(/^'([^']+)' in parents and name = '([^']+)'/) ?? [];
+        await new Promise((r) => setTimeout(r, 5));
+        const id = existing.get(`${parent}/${name}`);
+        return { data: { files: id ? [{ id }] : [] } };
+      },
+      create: async ({ requestBody }: { requestBody: { name: string; parents: string[] } }) => {
+        await new Promise((r) => setTimeout(r, 5));
+        creates++;
+        const id = `id-${creates}`;
+        existing.set(`${requestBody.parents[0]}/${requestBody.name}`, id);
+        return { data: { id } };
+      },
+    },
+  } as unknown as drive_v3.Drive;
+
+  const segments = ["BANDUNG", "SIAGA", "LAP-1 - Toko A", "03 Progres"];
+  const ids = await Promise.all([1, 2, 3].map(() => ensureDriveFolder("root-parallel", segments, drive)));
+  assert.equal(creates, segments.length);
+  assert.equal(new Set(ids).size, 1);
 });

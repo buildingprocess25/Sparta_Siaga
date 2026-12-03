@@ -1,8 +1,11 @@
-// Folder layout under the SIAGA root folder:
-//   <CABANG>/<No. Laporan> - <Nama Lokasi>/<category folder>/<file>
+// Folder layout under the Drive root, which other SPARTA modules share:
+//   <CABANG>/SIAGA/<No. Laporan> - <Nama Lokasi>/<category folder>/<file>
+// Each module keeps its own folder inside the branch folder (Engineering, PJUM Sparta-Maintenance, ...).
 // The final PDF sits directly in the report folder.
 
 export type StoredFileCategory = "inspection" | "readiness" | "progress" | "milestone" | "final_pdf";
+
+export const MODULE_FOLDER = "SIAGA";
 
 const CATEGORY_FOLDERS: Record<Exclude<StoredFileCategory, "final_pdf">, string> = {
   inspection: "01 Pemeriksaan",
@@ -21,10 +24,10 @@ export function reportFolderSegments(input: { branch?: string | null; reportId: 
   const branch = sanitizeDriveSegment(input.branch).toUpperCase();
   const report = sanitizeDriveSegment(input.reportId);
   const location = input.locationName?.trim() ? ` - ${sanitizeDriveSegment(input.locationName)}` : "";
-  return [branch, `${report}${location}`];
+  return [branch, MODULE_FOLDER, `${report}${location}`];
 }
 
-/** Folder segments for one stored file, relative to the SIAGA root. */
+/** Folder segments for one stored file, relative to the Drive root. */
 export function storedFileFolderSegments(
   category: StoredFileCategory,
   report: { branch?: string | null; reportId: string; locationName?: string | null }
