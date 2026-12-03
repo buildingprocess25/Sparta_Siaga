@@ -114,11 +114,19 @@ export function ProgressUpdateModal({
       setPhysicalProgress(progressJson?.data?.latestProgress ?? incident.progress ?? 0);
       setHasFinalEvidence(Boolean(progressJson?.data?.hasFinalEvidence || completionJson?.data?.hasFinalEvidence));
       setHasMilestoneSt(Boolean(completionJson?.data?.hasMilestoneSt || progressJson?.data?.hasMilestoneSt));
+      const routeWorkStatus = progressJson?.data?.estimationRoute?.workStatus;
+      const isEstimationEligible = Boolean(progressJson?.data?.isEstimationEligible);
       if (selectInitialTab) {
         if (incident.status === "revision_requested") {
           setActiveTab("milestone");
         } else if ((incident.progress ?? 0) >= 100) {
           setActiveTab("submission");
+        } else if (
+          incident.status === "confirmed_affected" ||
+          routeWorkStatus === "NOT_READY" ||
+          !isEstimationEligible
+        ) {
+          setActiveTab("milestone");
         } else {
           setActiveTab("progress");
         }

@@ -368,7 +368,6 @@ export const ROLE_PERMISSION_CATALOG: Record<string, readonly PermissionKey[]> =
   ],
   bm: [
     "REPORT_VIEW_OWN",
-    "REPORT_CONFIRM",
     "REPORT_BM_APPROVAL",
     "REPORT_FOLLOW_UP",
     "REPORT_CLOSE",
@@ -414,6 +413,7 @@ export const ROLE_PERMISSION_CATALOG: Record<string, readonly PermissionKey[]> =
     "NOTIFICATION_VIEW",
     "ESTIMATION_TRIGGER",
     "ESTIMATION_VIEW",
+    "WORK_READINESS_UPDATE",
     "COMPLETION_SUBMIT",
   ],
   bec: [
@@ -429,7 +429,9 @@ export const ROLE_PERMISSION_CATALOG: Record<string, readonly PermissionKey[]> =
     "REPORT_FOLLOW_UP",
     "REPORT_UPDATE_PROGRESS",
     "NOTIFICATION_VIEW",
+    "ESTIMATION_TRIGGER",
     "ESTIMATION_VIEW",
+    "WORK_READINESS_UPDATE",
     "COMPLETION_SUBMIT",
   ],
   bbc: [
@@ -481,7 +483,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Partial<Record<PermissionK
   },
   bm: {
     REPORT_VIEW_OWN: "ALLOW",
-    REPORT_CONFIRM: "ALLOW",
     REPORT_BM_APPROVAL: "ALLOW",
     REPORT_FOLLOW_UP: "ALLOW",
     REPORT_CLOSE: "ALLOW",
@@ -527,6 +528,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Partial<Record<PermissionK
     NOTIFICATION_VIEW: "ALLOW",
     ESTIMATION_TRIGGER: "ALLOW",
     ESTIMATION_VIEW: "ALLOW",
+    WORK_READINESS_UPDATE: "ALLOW",
     COMPLETION_SUBMIT: "ALLOW",
   },
   bec: {
@@ -542,7 +544,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Partial<Record<PermissionK
     REPORT_FOLLOW_UP: "ALLOW",
     REPORT_UPDATE_PROGRESS: "ALLOW",
     NOTIFICATION_VIEW: "ALLOW",
+    ESTIMATION_TRIGGER: "ALLOW",
     ESTIMATION_VIEW: "ALLOW",
+    WORK_READINESS_UPDATE: "ALLOW",
     COMPLETION_SUBMIT: "ALLOW",
   },
   bbc: {

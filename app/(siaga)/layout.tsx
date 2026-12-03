@@ -215,30 +215,20 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
     if (Array.isArray(json.data)) setIncidents(json.data);
   }, []);
 
-  // Sync incidents: POST new, PATCH existing
+  // Sync new incidents to DB; existing incident updates use dedicated workflow endpoints
   const handleUpdateIncidents = useCallback(async (newIncidents: IncidentRecord[]) => {
     setIncidents(newIncidents);
-    // Fire-and-forget: persist each changed/new incident to DB
     const currentIds = new Set(incidents.map((i) => i.id));
     for (const inc of newIncidents) {
+      if (currentIds.has(inc.id)) continue;
       try {
-        if (!currentIds.has(inc.id)) {
-          // New incident → POST
-          await fetch(withAppBasePath("/api/incidents"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(inc),
-          });
-        } else {
-          // Existing → PATCH
-          await fetch(withAppBasePath(`/api/incidents/${inc.id}`), {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(inc),
-          });
-        }
+        await fetch(withAppBasePath("/api/incidents"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(inc),
+        });
       } catch (err) {
-        console.error(`[Sparta Siaga] Failed to sync incident ${inc.id}:`, err);
+        console.error(`[Sparta Siaga] Failed to sync new incident ${inc.id}:`, err);
       }
     }
   }, [incidents]);
@@ -842,51 +832,17 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
     }
   };
 
-  // Progression updater for Maintenance
-  const handleUpdateMaintenanceProgress = (
-    incidentId: string,
-    newProgress: number,
-    notes?: string,
-    technician?: string
-  ) => {
-    const timestamp = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
-
-    const updated = incidents.map((inc) => {
-      if (inc.id !== incidentId) return inc;
-
-      const isResolved = newProgress >= 100;
-      const nextStatus = isResolved ? ("resolved" as const) : ("in_maintenance" as const);
-
-      return {
-        ...inc,
-        status: nextStatus,
-        progress: newProgress,
-        maintenanceTicket: {
-          ...inc.maintenanceTicket,
-          ticketId: inc.maintenanceTicket?.ticketId || `SPM-20260901-0042`,
-          assignedTechnician: technician || inc.maintenanceTicket?.assignedTechnician,
-          workDescription: notes || inc.maintenanceTicket?.workDescription,
-          completedAt: isResolved ? timestamp : undefined,
-        },
-        timeline: [
-          ...inc.timeline,
-          {
-            stage: isResolved ? "Selesai" : `Progress ${newProgress}%`,
-            label: isResolved
-              ? "Perbaikan Fisik Tuntas & Diverifikasi"
-              : `Pengerjaan Fisik (${newProgress}%)`,
-            timestamp,
-            actor: technician || "Tim Sparta Maintenance",
-            notes,
-          },
-        ],
-        updatedAt: new Date().toISOString(),
-        closedAt: isResolved ? new Date().toISOString() : inc.closedAt,
-      };
-    });
-
-    handleUpdateIncidents(updated);
-  };
+  // Progression updater refreshes authoritative incident state from server workflow endpoints
+  const handleUpdateMaintenanceProgress = useCallback(
+    async (_incidentId: string, _newProgress: number, _notes?: string, _technician?: string) => {
+      try {
+        await refreshIncidents();
+      } catch (err) {
+        console.error("[Sparta Siaga] Failed to refresh incidents after progress update:", err);
+      }
+    },
+    [refreshIncidents]
+  );
 
   const contextValue = useMemo(() => ({
     rawStores, computedStores, disasterData, loading, isRefreshing,

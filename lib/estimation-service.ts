@@ -1,5 +1,5 @@
 import { getDbPool } from "./db";
-import { IncidentRecord } from "@/types/incident";
+import type { IncidentRecord, MilestoneKey } from "@/types/incident";
 import { dbGetIncidentById } from "./incident-db";
 import {
   evaluateWorkReadiness,
@@ -7,6 +7,17 @@ import {
 } from "./work-readiness";
 import { effectiveBranchValue } from "./sparta-rollout";
 import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
+
+export function resolveHandlerForIncident(
+  incident: Pick<IncidentRecord, "tkpType" | "locationKind">
+): HandlerType {
+  const tkp = (incident.tkpType || (incident.locationKind === "FACILITY" ? "dc" : "toko"))
+    .trim()
+    .toLowerCase();
+  if (tkp === "dc") return "BES";
+  if (tkp === "building") return "BUILDING";
+  return "BMS";
+}
 
 export type HandlerType = "BMS" | "BES" | "BUILDING" | "REKANAN";
 export type TargetSystem = "SPARTA_MAINTENANCE" | "BNM_MANTRA";
@@ -56,10 +67,13 @@ export interface EstimationRouteRecord {
   readinessData?: Record<string, any> | null;
 }
 
+export const AUTO_INIT_ESTIMATION_NOTE_PREFIX = "[AUTO_INIT_BM_APPROVAL]";
+
 export interface CreateEstimationRouteParams {
   reportId: string;
   handlerType: HandlerType;
   dataSource?: DataSource;
+  initialNotes?: string;
   actor: {
     id: string;
     name: string;
@@ -261,7 +275,7 @@ export class EstimationIntegrationService {
         storeCode,
         branchCode,
         null, // No fake external reference
-        initialNotes,
+        params.initialNotes?.trim() || initialNotes,
         params.actor.id,
         params.actor.name,
       ]
@@ -509,5 +523,194 @@ export class EstimationIntegrationService {
     );
 
     return mapRowToRecord(res.rows[0]);
+  }
+
+  /**
+   * Memastikan rute integrasi estimasi tersedia secara idempoten saat laporan disetujui BnM Manajer (confirmed_affected).
+   */
+  static async ensureRouteForApprovedIncident(params: {
+    report: IncidentRecord;
+    actor: {
+      id: string;
+      name: string;
+      nik?: string | null;
+    };
+  }): Promise<EstimationRouteRecord | null> {
+    if (isDevelopmentReadOnlyMode() || isDummyEnvironment()) {
+      return await this.getRouteByReportId(params.report.id);
+    }
+
+    const existing = await this.getRouteByReportId(params.report.id);
+    if (existing) return existing;
+
+    try {
+      return await this.createRoute({
+        reportId: params.report.id,
+        handlerType: resolveHandlerForIncident(params.report),
+        dataSource: "MANUAL",
+        initialNotes: `${AUTO_INIT_ESTIMATION_NOTE_PREFIX} Rute integrasi disiapkan otomatis setelah persetujuan BnM Manajer.`,
+        actor: params.actor,
+        report: params.report,
+      });
+    } catch (err: any) {
+      if (err?.code === "DUPLICATE_ROUTE" || err?.status === 409) {
+        return await this.getRouteByReportId(params.report.id);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Mengaktifkan/mengklaim rute estimasi yang disiapkan otomatis saat approval BnM
+   * ketika spesialis cabang pertama kali memicu POST /estimation.
+   */
+  static async claimAutoInitializedRoute(params: {
+    reportId: string;
+    actor: {
+      id: string;
+      name: string;
+    };
+    notes?: string | null;
+  }): Promise<EstimationRouteRecord> {
+    await ensureEstimationRoutesTable();
+    const pool = getDbPool();
+    const cleanNotes = params.notes?.trim() || "Rute estimasi diaktifkan oleh spesialis cabang.";
+
+    const res = await pool.query(
+      `UPDATE report_estimation_routes SET
+        created_by = $1,
+        created_by_name = $2,
+        notes = $3,
+        updated_at = NOW()
+      WHERE report_id = $4
+      RETURNING *`,
+      [params.actor.id, params.actor.name, cleanNotes, params.reportId]
+    );
+
+    if (res.rows.length === 0) {
+      const err: any = new Error("Rute estimasi tidak ditemukan.");
+      err.status = 404;
+      throw err;
+    }
+
+    const record = mapRowToRecord(res.rows[0]);
+
+    try {
+      const auditId = `audit_est_claim_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      await pool.query(
+        `INSERT INTO permission_audit_logs (
+          id, actor_user_id, actor_name, action, target_user_id,
+          permission_key, effect, scope_type, branch_code, reason, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())`,
+        [
+          auditId,
+          params.actor.id,
+          params.actor.name,
+          "ESTIMATION_CLAIMED",
+          params.reportId,
+          "ESTIMATION_TRIGGER",
+          "ALLOW",
+          "BRANCH",
+          record.branchCode,
+          `Rute estimasi otomatis diaktifkan oleh ${params.actor.name}. Catatan: ${cleanNotes}`,
+        ]
+      );
+    } catch (auditErr) {
+      console.warn("[EstimationService] Gagal mencatat audit log claim:", auditErr);
+    }
+
+    return record;
+  }
+
+  /**
+   * Membuka kembali work_status dari COMPLETED ke IN_PROGRESS saat Koordinator/BnM meminta revisi.
+   */
+  static async reopenForRevision(reportId: string): Promise<EstimationRouteRecord | null> {
+    if (isDevelopmentReadOnlyMode() || isDummyEnvironment()) {
+      return null;
+    }
+    await ensureEstimationRoutesTable();
+    const pool = getDbPool();
+    const res = await pool.query(
+      `UPDATE report_estimation_routes SET
+        work_status = 'IN_PROGRESS',
+        updated_at = NOW()
+      WHERE report_id = $1 AND work_status = 'COMPLETED'
+      RETURNING *`,
+      [reportId]
+    );
+    return res.rows[0] ? mapRowToRecord(res.rows[0]) : null;
+  }
+
+  /**
+   * Menyinkronkan progress milestone (Opsi A) ke report_estimation_routes secara monotonik
+   * tanpa membuat deadlock pada pekerjaan di aplikasi.
+   */
+  static async syncFromMilestone(params: {
+    report: IncidentRecord;
+    stageKey: MilestoneKey;
+    actor: {
+      id: string;
+      name: string;
+      nik?: string | null;
+    };
+    notes?: string | null;
+  }): Promise<EstimationRouteRecord | null> {
+    if (isDevelopmentReadOnlyMode() || isDummyEnvironment()) {
+      return null;
+    }
+
+    let route = await this.ensureRouteForApprovedIncident({
+      report: params.report,
+      actor: params.actor,
+    });
+    if (!route) return null;
+
+    const ensureEstimationCompleted = async () => {
+      if (route!.status === "WAITING_ESTIMATION" || route!.status === "ESTIMATION_IN_PROCESS") {
+        route = await this.updateRouteStatus(params.report.id, {
+          status: "ESTIMATION_COMPLETED",
+          completedAt: new Date().toISOString(),
+          notes: params.notes || "Estimasi diselesaikan melalui unggah dokumen milestone.",
+        });
+      }
+    };
+
+    if (params.stageKey === "ESTIMASI" || params.stageKey === "APPROVE_PROXY") {
+      await ensureEstimationCompleted();
+      return route;
+    }
+
+    if (params.stageKey === "SPK") {
+      await ensureEstimationCompleted();
+      if (route.workStatus === "NOT_READY") {
+        route = await this.updateWorkStatus(params.report.id, "READY_FOR_WORK", {
+          bypassReadinessValidation: true,
+        });
+      }
+      return route;
+    }
+
+    if (params.stageKey === "SERAH_TERIMA") {
+      await ensureEstimationCompleted();
+      if (route.workStatus === "NOT_READY") {
+        route = await this.updateWorkStatus(params.report.id, "READY_FOR_WORK", {
+          bypassReadinessValidation: true,
+        });
+      }
+      if (route.workStatus === "READY_FOR_WORK") {
+        route = await this.updateWorkStatus(params.report.id, "IN_PROGRESS", {
+          bypassReadinessValidation: true,
+        });
+      }
+      if (route.workStatus === "IN_PROGRESS") {
+        route = await this.updateWorkStatus(params.report.id, "COMPLETED", {
+          bypassReadinessValidation: true,
+        });
+      }
+      return route;
+    }
+
+    return route;
   }
 }

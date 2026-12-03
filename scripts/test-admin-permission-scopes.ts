@@ -422,15 +422,15 @@ async function testSystemAdminGuards() {
     "System Admin can view all reports for system monitoring & audit"
   );
 
-  // System Admin CAN perform operational actions under new policy (Full Super Admin)
+  // System Admin is blocked from operational actions (Zero Operational Bypass)
   const confirmRes = await checkUserPermission({
     user: sysAdminUser,
     permission: "REPORT_CONFIRM",
     report: incidentCikokol,
   });
   assert(
-    confirmRes.authorized === true && confirmRes.source === "SYSTEM_ADMIN",
-    "System Admin has authorized REPORT_CONFIRM access"
+    confirmRes.authorized === false && confirmRes.source === "SYSTEM_ADMIN",
+    "System Admin is blocked from REPORT_CONFIRM (Zero Operational Bypass)"
   );
 
   const progressRes = await checkUserPermission({
@@ -439,8 +439,8 @@ async function testSystemAdminGuards() {
     report: incidentCikokol,
   });
   assert(
-    progressRes.authorized === true && progressRes.source === "SYSTEM_ADMIN",
-    "System Admin has authorized REPORT_UPDATE_PROGRESS access"
+    progressRes.authorized === false && progressRes.source === "SYSTEM_ADMIN",
+    "System Admin is blocked from REPORT_UPDATE_PROGRESS (Zero Operational Bypass)"
   );
 
   const closeRes = await checkUserPermission({
@@ -449,8 +449,8 @@ async function testSystemAdminGuards() {
     report: incidentCikokol,
   });
   assert(
-    closeRes.authorized === true && closeRes.source === "SYSTEM_ADMIN",
-    "System Admin has authorized REPORT_CLOSE access"
+    closeRes.authorized === false && closeRes.source === "SYSTEM_ADMIN",
+    "System Admin is blocked from REPORT_CLOSE (Zero Operational Bypass)"
   );
 
   // HO Viewer is strictly forbidden from operational mutations

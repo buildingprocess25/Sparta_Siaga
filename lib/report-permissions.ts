@@ -117,7 +117,7 @@ export function canActOnReport(
   report: IncidentRecord
 ): boolean {
   if (user.scope === "HO") return false; // HO strictly read-only
-  if (user.systemRole === "ADMIN") return true; // Admin SPARTA SIAGA full access
+  if (user.systemRole === "ADMIN") return false; // Zero Operational Bypass
 
   const [userBranch, reportBranch] = reportBranchKeys(user, report);
   return userBranch === reportBranch;
@@ -134,13 +134,13 @@ export function canInspectReport(
   user: UserContext,
   report: IncidentRecord
 ): boolean {
-  if (user.systemRole === "ADMIN") return true; // Admin can inspect both Toko & DC across branches
+  if (user.systemRole === "ADMIN") return false; // Zero Operational Bypass
   if (user.scope === "HO") return false;
 
   const [userBranch, reportBranch] = reportBranchKeys(user, report);
   if (userBranch !== reportBranch) return false;
 
-  const tkp = report.tkpType || "toko";
+  const tkp = (report.tkpType || (report.locationKind === "FACILITY" ? "dc" : "toko")).toLowerCase();
   if (tkp === "dc") return user.role === "bes";
   if (tkp === "building") return user.role === "bbs";
   return user.role === "bms";
@@ -150,7 +150,7 @@ export function canApproveAsBm(
   user: UserContext,
   report: IncidentRecord
 ): boolean {
-  if (user.systemRole === "ADMIN") return true; // Admin can approve across branches
+  if (user.systemRole === "ADMIN") return false; // Zero Operational Bypass
   if (user.scope === "HO") return false;
   if (user.role !== "bm") return false;
 
@@ -173,12 +173,15 @@ export function canCreateEstimation(
   user: UserContext,
   report: IncidentRecord
 ): boolean {
-  if (user.systemRole === "ADMIN") return true;
-  if (user.role === "bms") {
-    const [userBranch, reportBranch] = reportBranchKeys(user, report);
-    return userBranch === reportBranch;
-  }
-  return false;
+  if (user.systemRole === "ADMIN") return false; // Zero Operational Bypass
+  if (user.scope === "HO") return false;
+  const [userBranch, reportBranch] = reportBranchKeys(user, report);
+  if (userBranch !== reportBranch) return false;
+
+  const tkp = (report.tkpType || (report.locationKind === "FACILITY" ? "dc" : "toko")).toLowerCase();
+  if (tkp === "dc") return user.role === "bes";
+  if (tkp === "building") return user.role === "bbs";
+  return user.role === "bms";
 }
 
 export function canUpdateProgress(
@@ -193,7 +196,7 @@ export function canCloseReport(
   report: IncidentRecord
 ): boolean {
   if (user.scope === "HO") return false; // HO strictly read-only
-  if (user.systemRole === "ADMIN") return true;
+  if (user.systemRole === "ADMIN") return false; // Zero Operational Bypass
   if ((user.role || "").toLowerCase() !== "bm") return false; // BnM Manager only
 
   const [userBranch, reportBranch] = reportBranchKeys(user, report);

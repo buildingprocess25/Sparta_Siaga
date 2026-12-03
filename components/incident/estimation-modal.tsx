@@ -97,7 +97,11 @@ export function EstimationModal({
 
   if (!isOpen || !incident) return null;
 
-  const isTkpToko = (incident.tkpType || "toko").toLowerCase() === "toko";
+  const normalizedTkp = (
+    incident.tkpType || (incident.locationKind === "FACILITY" ? "dc" : "toko")
+  ).toLowerCase();
+  const resolvedTkp: "toko" | "dc" | "building" =
+    normalizedTkp === "dc" ? "dc" : normalizedTkp === "building" ? "building" : "toko";
 
   const clientCheck = checkClientPermission({
     identity,
@@ -118,7 +122,8 @@ export function EstimationModal({
     e.preventDefault();
     if (!canTrigger) return;
 
-    const resolvedHandler: HandlerType = isTkpToko ? "BMS" : "BES";
+    const resolvedHandler: HandlerType =
+      resolvedTkp === "dc" ? "BES" : resolvedTkp === "building" ? "BUILDING" : "BMS";
 
     setLoading(true);
     setErrorMessage(null);
@@ -251,7 +256,9 @@ export function EstimationModal({
                 <p className="text-xs text-slate-600 dark:text-slate-400 max-w-sm mx-auto">
                   {successRoute.handlerType === "BMS"
                     ? "Alur estimasi telah diarahkan ke SPARTA Maintenance."
-                    : "Silakan melanjutkan pembuatan agenda pekerjaan rekanan melalui BnM."}
+                    : successRoute.handlerType === "BES"
+                    ? "Alur estimasi telah diarahkan ke tim Engineering (BES)."
+                    : "Alur estimasi Gedung/Kantor telah diarahkan ke BnM Mantra (BBS)."}
                 </p>
               </div>
 
@@ -308,7 +315,11 @@ export function EstimationModal({
                       TKP
                     </span>
                     <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {isTkpToko ? "Toko / Gerai" : "DC / Gudang"}
+                      {resolvedTkp === "toko"
+                        ? "Toko / Gerai"
+                        : resolvedTkp === "dc"
+                        ? "DC / Gudang"
+                        : "Gedung / Kantor"}
                     </span>
                   </div>
 
@@ -381,14 +392,21 @@ export function EstimationModal({
 
               {/* 2. HANDLER OTOMATIS & TAUTAN SISTEM KERJA */}
               {(() => {
-                const extSystem = getExternalSystemConfig(isTkpToko ? "toko" : "dc");
-                const autoHandler = isTkpToko ? "BMS" : "BES";
-                const autoHandlerTitle = isTkpToko
-                  ? "BMS: SPARTA Maintenance (Gerai Toko)"
-                  : "BES: Engineering Warehouse (DC/Warehouse)";
-                const autoDesc = isTkpToko
-                  ? "Estimasi pekerjaan gerai toko ditangani langsung oleh tim BMS cabang terkait."
-                  : "Estimasi pekerjaan fasilitas DC/Warehouse ditangani langsung oleh tim BES cabang terkait.";
+                const extSystem = getExternalSystemConfig(resolvedTkp);
+                const autoHandler =
+                  resolvedTkp === "dc" ? "BES" : resolvedTkp === "building" ? "BUILDING" : "BMS";
+                const autoHandlerTitle =
+                  resolvedTkp === "dc"
+                    ? "BES: Engineering Warehouse (DC/Warehouse)"
+                    : resolvedTkp === "building"
+                    ? "BBS: Building Maintenance / BnM Mantra (Gedung/Kantor)"
+                    : "BMS: SPARTA Maintenance (Gerai Toko)";
+                const autoDesc =
+                  resolvedTkp === "dc"
+                    ? "Estimasi pekerjaan fasilitas DC/Warehouse ditangani langsung oleh tim BES cabang terkait."
+                    : resolvedTkp === "building"
+                    ? "Estimasi pekerjaan fasilitas Gedung/Kantor ditangani langsung oleh tim BBS cabang terkait."
+                    : "Estimasi pekerjaan gerai toko ditangani langsung oleh tim BMS cabang terkait.";
 
                 return (
                   <div className="space-y-4">

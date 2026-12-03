@@ -466,22 +466,20 @@ export async function checkUserPermission(params: CheckPermissionParams): Promis
 
   // 1. SYSTEM ADMIN CLASSIFICATION
   // Admin SPARTA SIAGA is the super administrator for application administration.
-  // Section 4.G: System Admin tidak otomatis boleh menggantikan pihak operasional dalam melakukan approval atau pengajuan lapangan (REPORT_BM_APPROVAL, COMPLETION_APPROVE_COORDINATOR, REPORT_CLOSE, COMPLETION_SUBMIT).
+  // Zero Operational Bypass: System Admin dilarang melakukan seluruh aksi operasional lapangan.
   if (user.systemRole === "ADMIN") {
-    if (
-      permission === "REPORT_BM_APPROVAL" ||
-      permission === "COMPLETION_APPROVE_COORDINATOR" ||
-      permission === "REPORT_CLOSE" ||
-      permission === "COMPLETION_SUBMIT"
-    ) {
-      // Fall through to strict role & branch operational evaluation
-    } else {
+    if (isOperationalPermission(permission) && permission !== "MANAGEMENT_INSTRUCTION_CREATE") {
       return {
-        authorized: true,
+        authorized: false,
         source: "SYSTEM_ADMIN",
-        reason: "Admin SPARTA SIAGA memiliki akses administratif aplikasi.",
+        reason: "Forbidden: System Administrator tidak berwenang melakukan aksi operasional lapangan (Zero Operational Bypass).",
       };
     }
+    return {
+      authorized: true,
+      source: "SYSTEM_ADMIN",
+      reason: "Admin SPARTA SIAGA memiliki akses administratif aplikasi.",
+    };
   }
 
   // 2. FETCH ACTIVE USER OVERRIDES (Evaluated for business users)
@@ -789,6 +787,28 @@ export async function canConfirmReportAsync(
   return result.authorized;
 }
 
+export function getExpectedSpecialistRole(
+  report: Pick<IncidentRecord, "tkpType" | "locationKind">
+): "bms" | "bes" | "bbs" {
+  const tkp = (report.tkpType || (report.locationKind === "FACILITY" ? "dc" : "toko"))
+    .trim()
+    .toLowerCase();
+  if (tkp === "dc") return "bes";
+  if (tkp === "building") return "bbs";
+  return "bms";
+}
+
+export function getExpectedCoordinatorRole(
+  report: Pick<IncidentRecord, "tkpType" | "locationKind">
+): "bmc" | "bec" | "bbc" {
+  const tkp = (report.tkpType || (report.locationKind === "FACILITY" ? "dc" : "toko"))
+    .trim()
+    .toLowerCase();
+  if (tkp === "dc") return "bec";
+  if (tkp === "building") return "bbc";
+  return "bmc";
+}
+
 export async function canSubmitInspectionAsync(
   user: UserContext,
   report: IncidentRecord
@@ -821,9 +841,12 @@ export async function canSubmitInspectionAsync(
     };
   }
 
-  // Admin SPARTA SIAGA has full access to inspect Toko and DC across branches
+  // Zero Operational Bypass: System Admin cannot perform field inspections
   if (user.systemRole === "ADMIN") {
-    return { authorized: true };
+    return {
+      authorized: false,
+      reason: "Forbidden: System Administrator tidak berwenang melakukan pemeriksaan operasional lapangan (Zero Operational Bypass).",
+    };
   }
 
   if (!await samePortalBranch(effectiveBranchValue(user), effectiveBranchValue(report))) {
@@ -833,9 +856,9 @@ export async function canSubmitInspectionAsync(
     };
   }
 
-  const tkp = report.tkpType || "toko";
-  const requiredRole = tkp === "dc" ? "bes" : tkp === "building" ? "bbs" : "bms";
-  if (user.role !== requiredRole) {
+  const requiredRole = getExpectedSpecialistRole(report);
+  const tkp = report.tkpType || (report.locationKind === "FACILITY" ? "dc" : "toko");
+  if ((user.role || "").toLowerCase() !== requiredRole) {
     return {
       authorized: false,
       reason: `Pemeriksaan lokasi ${tkp} hanya dapat dilakukan oleh ${requiredRole.toUpperCase()} cabang terkait.`,

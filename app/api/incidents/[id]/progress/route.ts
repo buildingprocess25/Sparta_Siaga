@@ -4,7 +4,7 @@ import { samePortalBranch } from "@/lib/sparta-master-sync";
 import { effectiveBranchValue } from "@/lib/sparta-rollout";
 import { dbGetIncidentById } from "@/lib/incident-db";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
-import { checkUserPermission } from "@/lib/permission-service";
+import { checkUserPermission, getExpectedSpecialistRole } from "@/lib/permission-service";
 import { EstimationIntegrationService } from "@/lib/estimation-service";
 import { ProgressService, PhotoType } from "@/lib/progress-service";
 import { processAndWatermarkPhoto, validateImageMagicBytes } from "@/lib/watermark";
@@ -103,10 +103,20 @@ export async function POST(request: Request, { params }: RouteContext) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // 2. HO tidak boleh tindakan operasional progress
+    // 2. HO dan System Admin tidak boleh tindakan operasional progress
     if (sessionUser.scope === "HO") {
       return NextResponse.json(
         { error: "Forbidden: Akun Head Office tidak memiliki izin memperbarui progress." },
+        { status: 403 }
+      );
+    }
+
+    if (sessionUser.systemRole === "ADMIN") {
+      return NextResponse.json(
+        {
+          error: "Forbidden: System Administrator tidak berwenang melakukan tindakan operasional progress lapangan (Zero Operational Bypass).",
+          code: "ADMIN_OPERATIONAL_BYPASS_BLOCKED",
+        },
         { status: 403 }
       );
     }
@@ -167,7 +177,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     // 4b. Strict Facility Category vs Specialist Role Enforcement (Section 5)
     // BMS for Stores, BES for Distribution Centers, BBS for Office/Buildings
     const tkp = (incident.tkpType || (incident.locationKind === "FACILITY" ? "dc" : "toko")).toLowerCase();
-    const expectedRole = tkp === "dc" ? "bes" : tkp === "building" ? "bbs" : "bms";
+    const expectedRole = getExpectedSpecialistRole(incident);
     const userRole = (sessionUser.role || "").toLowerCase();
     if (userRole !== expectedRole) {
       return NextResponse.json(
@@ -180,7 +190,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     // 4c. Branch Scope Enforcement
-    if (sessionUser.systemRole !== "ADMIN" && !await samePortalBranch(effectiveBranchValue(sessionUser), effectiveBranchValue(incident))) {
+    if (!await samePortalBranch(effectiveBranchValue(sessionUser), effectiveBranchValue(incident))) {
       return NextResponse.json(
         {
           error: `Aksi pembaruan progress hanya berlaku untuk cabang sendiri (${sessionUser.branch || "N/A"}), bukan cabang ${incident.branch}.`,

@@ -1,22 +1,34 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { dbGetIncidentById } from "@/lib/incident-db";
-import { checkUserPermission } from "@/lib/permission-service";
+import { checkUserPermission, getExpectedSpecialistRole } from "@/lib/permission-service";
 import { ProgressService, PhotoType } from "@/lib/progress-service";
 import { processAndWatermarkPhoto, validateImageMagicBytes } from "@/lib/watermark";
+import { samePortalBranch } from "@/lib/sparta-master-sync";
+import { effectiveBranchValue } from "@/lib/sparta-rollout";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: RouteContext) {
   try {
-    const sessionUser = await getSessionUser();
+    const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (sessionUser.scope === "HO" && sessionUser.systemRole !== "ADMIN") {
+    if (sessionUser.scope === "HO") {
       return NextResponse.json(
         { error: "Forbidden: Pengguna HO hanya memiliki hak akses baca (read-only)." },
+        { status: 403 }
+      );
+    }
+
+    if (sessionUser.systemRole === "ADMIN") {
+      return NextResponse.json(
+        {
+          error: "Forbidden: System Administrator tidak berwenang melakukan tindakan operasional upload bukti akhir (Zero Operational Bypass).",
+          code: "ADMIN_OPERATIONAL_BYPASS_BLOCKED",
+        },
         { status: 403 }
       );
     }
@@ -27,7 +39,29 @@ export async function POST(request: Request, { params }: RouteContext) {
       return NextResponse.json({ error: "Laporan tidak ditemukan." }, { status: 404 });
     }
 
-    // Permission check REPORT_UPDATE_PROGRESS or REPORT_CLOSE
+    if (!await samePortalBranch(effectiveBranchValue(sessionUser), effectiveBranchValue(incident))) {
+      return NextResponse.json(
+        {
+          error: `Aksi upload bukti akhir hanya berlaku untuk cabang sendiri (${sessionUser.branch || "N/A"}), bukan cabang ${incident.branch}.`,
+          code: "BRANCH_MISMATCH",
+        },
+        { status: 403 }
+      );
+    }
+
+    const expectedRole = getExpectedSpecialistRole(incident);
+    const userRole = (sessionUser.role || "").toLowerCase();
+    if (userRole !== expectedRole) {
+      return NextResponse.json(
+        {
+          error: `Upload bukti akhir fasilitas ini hanya dapat dilakukan oleh spesialis ${expectedRole.toUpperCase()} cabang terkait.`,
+          code: "FACILITY_ROLE_MISMATCH",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Permission check REPORT_UPDATE_PROGRESS
     const permCheck = await checkUserPermission({
       user: sessionUser,
       permission: "REPORT_UPDATE_PROGRESS",

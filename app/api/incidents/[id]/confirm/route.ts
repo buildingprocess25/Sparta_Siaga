@@ -255,6 +255,22 @@ export async function POST(request: Request, { params }: RouteContext) {
             { status: 500 }
           );
         }
+
+        if (decision === "approved") {
+          try {
+            const { EstimationIntegrationService } = await import("@/lib/estimation-service");
+            await EstimationIntegrationService.ensureRouteForApprovedIncident({
+              report,
+              actor: {
+                id: sessionUser.id,
+                name: sessionUser.name,
+                nik: sessionUser.nik,
+              },
+            });
+          } catch (routeErr) {
+            console.warn("[POST /api/incidents/:id/confirm] Auto-create estimation route warning:", routeErr);
+          }
+        }
       } else {
         await dbUpdateIncident(id, {
           status: newStatus,

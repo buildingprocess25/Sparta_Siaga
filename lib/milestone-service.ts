@@ -11,6 +11,7 @@ import {
 import { UserContext } from "./report-permissions";
 import { saveMilestoneDocument, validateMilestoneDocumentMagicBytes } from "./milestone-storage";
 import { EstimationIntegrationService } from "./estimation-service";
+import { getExpectedSpecialistRole } from "./permission-service";
 import { samePortalBranch } from "./sparta-master-sync";
 import { effectiveBranchValue } from "./sparta-rollout";
 import { isDevelopmentReadOnlyMode, isDummyEnvironment } from "./environment-policy";
@@ -80,43 +81,26 @@ export async function checkOperationalProgressGating(
     };
   }
 
-  // 4. Estimation & Work Readiness Gating
-  // Sesuai ketentuan penyempurnaan, kalkulasi estimasi dilakukan di aplikasi SPARTA eksternal.
-  // Dokumen estimasi diunggah manual ke Milestone Estimasi (25%). Jika rute belum ada atau laporan sudah in_maintenance, jangan kunci progres.
+  // 4. Estimation & Work Readiness Metadata (Opsi A: Unified non-blocking bridge)
+  // Setelah BnM Manajer menyetujui (confirmed_affected), upload 5 milestone selalu terbuka
+  // dan otomatis menyinkronkan status pada report_estimation_routes tanpa deadlock.
   try {
     const estimationRoute = await EstimationIntegrationService.getRouteByReportId(incident.id);
-    if (!estimationRoute) {
-      return {
-        isProgressGated: false,
-        gatingReason: null,
-        nextRequiredAction: null,
-        workStatus: (incident.progress ?? 0) > 0 ? "IN_PROGRESS" : "READY_FOR_WORK",
-      };
-    }
-
-    if (estimationRoute.workStatus === "NOT_READY" && incident.status !== "in_maintenance") {
-      return {
-        isProgressGated: true,
-        gatingReason: "Pekerjaan belum dinyatakan Siap Dikerjakan (READY_FOR_WORK).",
-        nextRequiredAction: "Konfirmasi kesiapan kerja operasional untuk memulai pengerjaan fisik.",
-        workStatus: estimationRoute.workStatus,
-        estimationStatus: estimationRoute.status,
-      };
-    }
-
     return {
       isProgressGated: false,
       gatingReason: null,
       nextRequiredAction: null,
-      workStatus: estimationRoute.workStatus || "IN_PROGRESS",
-      estimationStatus: estimationRoute.status,
+      workStatus:
+        estimationRoute?.workStatus ||
+        ((incident.progress ?? 0) > 0 ? "IN_PROGRESS" : "READY_FOR_WORK"),
+      estimationStatus: estimationRoute?.status,
     };
-  } catch (err) {
+  } catch {
     return {
       isProgressGated: false,
       gatingReason: null,
       nextRequiredAction: null,
-      workStatus: "IN_PROGRESS",
+      workStatus: (incident.progress ?? 0) > 0 ? "IN_PROGRESS" : "READY_FOR_WORK",
     };
   }
 }
@@ -330,8 +314,11 @@ export async function submitMilestoneDocument(params: SubmitMilestoneParams): Pr
   }
 
   const isSystemAdmin = actor.systemRole === "ADMIN";
+  if (isSystemAdmin) {
+    throw new Error("Forbidden: System Administrator tidak dapat melakukan tindakan operasional upload berkas milestone.");
+  }
 
-  // 3. Operational Gating Check (Must apply to all, including System Admin)
+  // 3. Operational Gating Check
   const gating = await checkOperationalProgressGating(incident);
   if (gating.isProgressGated) {
     throw new Error(
@@ -339,19 +326,17 @@ export async function submitMilestoneDocument(params: SubmitMilestoneParams): Pr
     );
   }
 
-  // 4. Branch & Role isolation (Admin is not restricted to single branch or single tkp type)
-  if (!isSystemAdmin) {
-    if (!await samePortalBranch(effectiveBranchValue(actor), effectiveBranchValue(incident))) {
-      throw new Error(`Aksi hanya berlaku untuk cabang sendiri (${actor.branch || "N/A"}), bukan ${incident.branch}.`);
-    }
+  // 4. Branch & Role isolation
+  if (!await samePortalBranch(effectiveBranchValue(actor), effectiveBranchValue(incident))) {
+    throw new Error(`Aksi hanya berlaku untuk cabang sendiri (${actor.branch || "N/A"}), bukan ${incident.branch}.`);
+  }
 
-    const tkp = incident.tkpType || "toko";
-    const requiredRole = tkp === "dc" ? "bes" : tkp === "building" ? "bbs" : "bms";
-    if (actor.role !== requiredRole) {
-      throw new Error(
-        `Unggah dokumen milestone untuk ${tkp} hanya dapat dilakukan oleh ${requiredRole.toUpperCase()} cabang terkait.`
-      );
-    }
+  const tkp = incident.tkpType || (incident.locationKind === "FACILITY" ? "dc" : "toko");
+  const requiredRole = getExpectedSpecialistRole(incident);
+  if ((actor.role || "").toLowerCase() !== requiredRole) {
+    throw new Error(
+      `Unggah dokumen milestone untuk ${tkp} hanya dapat dilakukan oleh ${requiredRole.toUpperCase()} cabang terkait.`
+    );
   }
 
   // 5. Document presence & magic bytes validation
@@ -477,6 +462,24 @@ export async function submitMilestoneDocument(params: SubmitMilestoneParams): Pr
     status: nextStatus,
     timeline: [...(incident.timeline || []), timelineEntry],
   });
+
+  // Opsi A: Sinkronisasi otomatis milestone ke report_estimation_routes
+  if (updatedIncident) {
+    try {
+      await EstimationIntegrationService.syncFromMilestone({
+        report: updatedIncident,
+        stageKey,
+        actor: {
+          id: actor.id,
+          name: actor.name,
+          nik: actor.nik,
+        },
+        notes,
+      });
+    } catch (syncErr) {
+      console.warn("[submitMilestoneDocument] Non-fatal syncFromMilestone warning:", syncErr);
+    }
+  }
 
   return {
     milestone: rowToMilestone(updateRes.rows[0]),

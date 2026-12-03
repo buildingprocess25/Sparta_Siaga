@@ -813,6 +813,19 @@ export class CompletionApprovalService {
       timeline: [...(report.timeline || []), timelineEntry],
     });
 
+    try {
+      const { requestMilestoneRevision } = await import("./milestone-service");
+      await requestMilestoneRevision(params.reportId, "SERAH_TERIMA", reason, params.actor as any);
+    } catch {
+      // ignore if milestone not yet initialized
+    }
+
+    try {
+      await EstimationIntegrationService.reopenForRevision(params.reportId);
+    } catch {
+      // ignore if estimation route not yet initialized
+    }
+
     return this.mapRowToRecord(updateRes.rows[0]);
   }
 
@@ -1407,6 +1420,12 @@ export class CompletionApprovalService {
       await requestMilestoneRevision(params.reportId, "SERAH_TERIMA", reason, params.actor as any);
     } catch {
       // ignore if milestone not yet initialized
+    }
+
+    try {
+      await EstimationIntegrationService.reopenForRevision(params.reportId);
+    } catch {
+      // ignore if estimation route not yet initialized
     }
 
     return this.mapRowToRecord(updateRes.rows[0]);
