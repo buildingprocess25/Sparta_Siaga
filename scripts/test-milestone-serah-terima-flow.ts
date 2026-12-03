@@ -48,4 +48,17 @@ if (buildingRoute.picRole !== "bbs" || buildingRoute.coordinatorRole !== "bbc") 
   process.exit(1);
 }
 
+// Older reports carry only locationKind; a facility must still route to BES like the rest of the app does.
+const facilityRoute = resolveApprovalRoute({ locationKind: "FACILITY" } as any, null);
+if (facilityRoute.picRole !== "bes" || facilityRoute.coordinatorRole !== "bec") {
+  console.error(`FAIL: Facility without tkpType route mismatch: pic=${facilityRoute.picRole}, coord=${facilityRoute.coordinatorRole}`);
+  process.exit(1);
+}
+
+const storeRoute = resolveApprovalRoute({ locationKind: "STORE" } as any, null);
+if (storeRoute.picRole !== "bms") {
+  console.error(`FAIL: Store without tkpType route mismatch: pic=${storeRoute.picRole}`);
+  process.exit(1);
+}
+
 console.log("✔ Milestone and Serah Terima Workflow logic verified successfully!");

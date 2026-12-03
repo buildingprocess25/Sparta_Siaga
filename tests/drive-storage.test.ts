@@ -57,6 +57,9 @@ async function setup(overrides: Partial<StoredFileDeps> = {}) {
       if (!file) throw new Error("not found");
       return file;
     },
+    discard: async (id) => {
+      driveFiles.delete(id);
+    },
     reportInfo: async () => ({ branch: "Bandung", locationName: "Toko A/B" }),
     cacheDir: () => path.join(dir, ".drive-cache"),
     ...overrides,
@@ -93,15 +96,20 @@ test("synced file missing from the cache is downloaded from Drive", async () => 
   assert.equal((await readStoredFile("doc_LAP-2_x.pdf", deps))?.toString(), "pdf-bytes");
 });
 
-test("size mismatch keeps the local copy and queues the file as PENDING", async () => {
+test("size mismatch keeps the local copy, queues the file as PENDING and trashes the partial Drive copy", async () => {
+  const discarded: string[] = [];
   const { registry, deps, write } = await setup({
     upload: async () => ({ fileId: "drive-short", size: 3 }),
+    discard: async (fileId) => {
+      discarded.push(fileId);
+    },
   });
   const { localPath, buffer } = await write("wm_LAP-3_1_a.jpg", "full-photo");
 
   const outcome = await storeFile({ category: "progress", storageKey: "wm_LAP-3_1_a.jpg", reportId: "LAP-3", buffer, mimeType: "image/jpeg", localPath }, deps);
 
   assert.equal(outcome, "PENDING");
+  assert.deepEqual(discarded, ["drive-short"], "the incomplete Drive file must not stay behind unregistered");
   assert.equal(await exists(localPath), true);
   assert.equal(registry.rows.get("wm_LAP-3_1_a.jpg")?.localPath, localPath);
   assert.equal((await readStoredFile("wm_LAP-3_1_a.jpg", deps))?.toString(), "full-photo", "pending file still readable from the volume");

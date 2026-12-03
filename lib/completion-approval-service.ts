@@ -23,7 +23,7 @@
 import { getDbPool } from "./db";
 import { IncidentRecord } from "@/types/incident";
 import { dbGetIncidentById, dbUpdateIncident, rowToIncident } from "./incident-db";
-import { EstimationIntegrationService } from "./estimation-service";
+import { EstimationIntegrationService, resolveHandlerForIncident } from "./estimation-service";
 import { ProgressService } from "./progress-service";
 import { checkUserPermission } from "./permission-service";
 import { formatServerTimestampWib } from "./watermark";
@@ -208,11 +208,12 @@ export function resolveApprovalRoute(
     return { flowType: "BMS", picRole: "bms", coordinatorRole: "bmc", managerRole: "bm" };
   }
 
-  // Fallback berdasarkan tkpType jika route belum ada
-  if (report.tkpType === "dc") {
+  // Fallback when no route exists yet: same tkpType/locationKind mapping as estimation and permissions.
+  const handler = resolveHandlerForIncident(report);
+  if (handler === "BES") {
     return { flowType: "BES", picRole: "bes", coordinatorRole: "bec", managerRole: "bm" };
   }
-  if (report.tkpType === "building") {
+  if (handler === "BUILDING") {
     return { flowType: "BUILDING", picRole: "bbs", coordinatorRole: "bbc", managerRole: "bm" };
   }
 

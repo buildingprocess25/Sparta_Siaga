@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { getPrivateStoragePaths } from "@/lib/storage-config";
 import { getDriveConfig, type DriveConfig } from "@/lib/google-drive/client";
-import { ensureDriveFolder, uploadDriveFile, downloadDriveFile } from "@/lib/google-drive/files";
+import { ensureDriveFolder, uploadDriveFile, downloadDriveFile, trashDriveFile } from "@/lib/google-drive/files";
 import { storedFileFolderSegments, type StoredFileCategory } from "@/lib/google-drive/folder-policy";
 import { createStoredFileRegistry, type StoredFileRegistry, type StoredFileRecord } from "./stored-file-registry";
 
@@ -25,6 +25,7 @@ export interface StoredFileDeps {
   ensureFolder: (rootId: string, segments: string[]) => Promise<string>;
   upload: (p: { folderId: string; name: string; mimeType: string; buffer: Buffer }) => Promise<{ fileId: string; size: number }>;
   download: (fileId: string) => Promise<Buffer>;
+  discard: (fileId: string) => Promise<void>;
   reportInfo: (reportId: string) => Promise<ReportFolderInfo>;
   cacheDir: () => string;
 }
@@ -46,6 +47,7 @@ export const defaultStoredFileDeps: StoredFileDeps = {
   ensureFolder: (rootId, segments) => ensureDriveFolder(rootId, segments),
   upload: (p) => uploadDriveFile(p),
   download: (fileId) => downloadDriveFile(fileId),
+  discard: (fileId) => trashDriveFile(fileId),
   reportInfo: defaultReportInfo,
   cacheDir: () => path.join(getPrivateStoragePaths().root, ".drive-cache"),
 };
@@ -100,6 +102,10 @@ async function uploadRecord(
   const name = record.category === "final_pdf" && record.originalName ? record.originalName : record.storageKey;
   const uploaded = await deps.upload({ folderId, name, mimeType: record.mimeType, buffer });
   if (uploaded.size !== buffer.length) {
+    // The registry never learns this file id, so trash it now or it stays in Drive unreferenced.
+    await deps.discard(uploaded.fileId).catch((e) =>
+      console.warn(`[stored-files] Gagal membuang file Drive tidak lengkap ${uploaded.fileId}:`, (e as Error)?.message)
+    );
     throw new Error(`Ukuran file di Google Drive (${uploaded.size}) berbeda dari file lokal (${buffer.length})`);
   }
   return { fileId: uploaded.fileId, folderId };

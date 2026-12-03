@@ -66,6 +66,11 @@ export async function uploadDriveFile(
   return { fileId, size: Number(created.data.size ?? params.buffer.length) };
 }
 
+/** Moves a file to the Drive trash (recoverable for 30 days) instead of deleting it permanently. */
+export async function trashDriveFile(fileId: string, drive: drive_v3.Drive = getDriveClient()): Promise<void> {
+  await drive.files.update({ fileId, requestBody: { trashed: true }, supportsAllDrives: true });
+}
+
 export async function downloadDriveFile(fileId: string, drive: drive_v3.Drive = getDriveClient()): Promise<Buffer> {
   const res = await drive.files.get(
     { fileId, alt: "media", supportsAllDrives: true },
