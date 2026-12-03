@@ -236,7 +236,7 @@ export function EarthquakeListModal({
                           <span>Radius V1:</span>{" "}
                           <span className="font-mono font-bold text-red-500">
                             {(() => {
-                              const cov = eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? 10);
+                              const cov = eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? Number.NaN);
                               const r = eq.v1DistanceKm ?? cov.v1DistanceKm;
                               return r !== null ? `${r} km` : (eq.magnitude < 4.0 ? "Pemantauan" : "Tidak Berlaku");
                             })()}

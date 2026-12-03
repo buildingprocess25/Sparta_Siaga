@@ -115,18 +115,18 @@ export function MilestoneProgressionCard({
     identity.branch.trim().toLowerCase() === incident.branch.trim().toLowerCase()
   );
 
+  const normalizedTkp = (
+    incident.tkpType || (incident.locationKind === "FACILITY" ? "dc" : "toko")
+  ).toLowerCase();
+  const expectedSpecialistRole =
+    normalizedTkp === "dc" ? "bes" : normalizedTkp === "building" ? "bbs" : "bms";
+  const actorRole = (identity?.businessRole || identity?.role || "").toLowerCase();
+
   const isPicUser =
     identity?.scope !== "HO" &&
     identity?.systemRole !== "ADMIN" &&
     isBranchMatch &&
-    (
-      identity?.businessRole === "bms" ||
-      identity?.role === "bms" ||
-      identity?.businessRole === "bes" ||
-      identity?.role === "bes" ||
-      identity?.businessRole === "bbs" ||
-      identity?.role === "bbs"
-    );
+    actorRole === expectedSpecialistRole;
 
   const isClosed = incident.status === "closed" || incident.status === "resolved" || incident.status === "archived";
   const handleFileUpload = async (e: React.FormEvent) => {

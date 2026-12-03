@@ -6,6 +6,8 @@ import {
   canSubmitInspectionAsync,
   canApproveAsBmAsync,
   canViewReportAsync,
+  getExpectedSpecialistRole,
+  getExpectedCoordinatorRole,
 } from "@/lib/permission-service";
 import { ProgressService } from "@/lib/progress-service";
 import { deriveWorkflowActions } from "@/lib/workflow-actions";
@@ -14,9 +16,9 @@ import { effectiveBranchValue } from "@/lib/sparta-rollout";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(_: Request, { params }: RouteContext) {
+export async function GET(request: Request, { params }: RouteContext) {
   try {
-    const sessionUser = await getSessionUser();
+    const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -60,6 +62,10 @@ export async function GET(_: Request, { params }: RouteContext) {
     const sameBranch = await samePortalBranch(effectiveBranchValue(sessionUser), effectiveBranchValue(incident));
     const actorRole = (sessionUser.role || "").toLowerCase();
     const operationalActor = sessionUser.systemRole !== "ADMIN" && sessionUser.scope !== "HO" && sameBranch;
+    const expectedSpecialist = getExpectedSpecialistRole(incident);
+    const expectedCoordinator = getExpectedCoordinatorRole(incident);
+    const isMatchingSpecialist = operationalActor && actorRole === expectedSpecialist;
+    const isMatchingCoordinator = operationalActor && actorRole === expectedCoordinator;
 
     // Prasyarat pengajuan penyelesaian: progres 100% dan bukti FINAL/HANDOVER atau milestone SERAH_TERIMA
     const hasFinalEvidence = await ProgressService.hasFinalOrHandoverEvidence(incident.id);
@@ -76,7 +82,7 @@ export async function GET(_: Request, { params }: RouteContext) {
     const currentProgress = incident.progress ?? 0;
     const isPrerequisitesMet = currentProgress >= 100 && (hasFinalEvidence || hasMilestoneSt);
     let submitCompletionReason = submitCompletionResult.reason || "";
-    if (operationalActor && ["bms", "bes", "bbs"].includes(actorRole)) {
+    if (isMatchingSpecialist) {
       if (currentProgress < 100) {
         submitCompletionReason = `Pekerjaan fisik belum mencapai 100% (progres saat ini: ${currentProgress}%).`;
       } else if (!hasFinalEvidence && !hasMilestoneSt) {
@@ -84,18 +90,23 @@ export async function GET(_: Request, { params }: RouteContext) {
       }
     }
 
+    const specialistRoleReason = (actionLabel: string) =>
+      `${actionLabel} untuk lokasi ini hanya dapat dilakukan oleh ${expectedSpecialist.toUpperCase()} cabang terkait.`;
+
+    const canCreateEstimation = isMatchingSpecialist && triggerEstimationResult.authorized;
+    const canUpdateReadiness = isMatchingSpecialist && readinessResult.authorized;
+    const canUpdateProgress = isMatchingSpecialist && updateProgressResult.authorized;
+    const canSubmitCompletion = isMatchingSpecialist && isPrerequisitesMet && submitCompletionResult.authorized;
+    const canApproveCoordinator = isMatchingCoordinator && approveCoordinatorResult.authorized;
+
     const actionPermissions = {
       canInspect: inspectionResult.authorized,
       canApproveInitial: bmApprovalResult.authorized,
-      canCreateEstimation: triggerEstimationResult.authorized,
-      canUpdateReadiness: readinessResult.authorized,
-      canUpdateProgress: updateProgressResult.authorized,
-      canSubmitCompletion:
-        operationalActor &&
-        ["bms", "bes", "bbs"].includes(actorRole) &&
-        isPrerequisitesMet &&
-        submitCompletionResult.authorized,
-      canApproveCoordinator: operationalActor && ["bmc", "bec", "bbc"].includes(actorRole) && approveCoordinatorResult.authorized,
+      canCreateEstimation,
+      canUpdateReadiness,
+      canUpdateProgress,
+      canSubmitCompletion,
+      canApproveCoordinator,
       canFinalApprove: operationalActor && actorRole === "bm" && closeResult.authorized,
       canClose: operationalActor && actorRole === "bm" && closeResult.authorized,
       completionStatus: incident.completionApprovalStatus,
@@ -113,22 +124,42 @@ export async function GET(_: Request, { params }: RouteContext) {
         bmApproveReason: bmApprovalResult.reason || "",
         canFollowUp: followUpResult.authorized,
         followUpReason: followUpResult.reason || "",
-        canUpdateProgress: updateProgressResult.authorized,
-        updateProgressReason: updateProgressResult.reason || "",
+        canUpdateProgress: actionPermissions.canUpdateProgress,
+        updateProgressReason:
+          !updateProgressResult.authorized
+            ? updateProgressResult.reason || ""
+            : !isMatchingSpecialist && operationalActor
+            ? specialistRoleReason("Pembaruan progres")
+            : "",
         canFinalApprove: actionPermissions.canFinalApprove,
         finalApproveReason: closeResult.reason || "",
         canClose: actionPermissions.canClose,
         closeReason: closeResult.reason || "",
         canCreateInstruction: instructionResult.authorized,
         canTriggerEstimation: actionPermissions.canCreateEstimation,
-        triggerEstimationReason: triggerEstimationResult.reason || "",
+        triggerEstimationReason:
+          !triggerEstimationResult.authorized
+            ? triggerEstimationResult.reason || ""
+            : !isMatchingSpecialist && operationalActor
+            ? specialistRoleReason("Pembuatan estimasi")
+            : "",
         canViewEstimation: viewEstimationResult.authorized,
         canUpdateReadiness: actionPermissions.canUpdateReadiness,
-        updateReadinessReason: readinessResult.reason || "",
+        updateReadinessReason:
+          !readinessResult.authorized
+            ? readinessResult.reason || ""
+            : !isMatchingSpecialist && operationalActor
+            ? specialistRoleReason("Pembaruan kesiapan kerja")
+            : "",
         canSubmitCompletion: actionPermissions.canSubmitCompletion,
         submitCompletionReason: submitCompletionReason,
         canApproveCoordinator: actionPermissions.canApproveCoordinator,
-        approveCoordinatorReason: approveCoordinatorResult.reason || "",
+        approveCoordinatorReason:
+          !approveCoordinatorResult.authorized
+            ? approveCoordinatorResult.reason || ""
+            : !isMatchingCoordinator && operationalActor
+            ? `Review serah terima untuk lokasi ini hanya dapat dilakukan oleh ${expectedCoordinator.toUpperCase()} cabang terkait.`
+            : "",
       },
     });
   } catch (err) {

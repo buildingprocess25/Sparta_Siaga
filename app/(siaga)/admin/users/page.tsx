@@ -1134,7 +1134,7 @@ export default function UserManagementPage() {
                         ? ` (Cabang ${selectedUserForDetail.branch}${
                             selectedUserForDetail.branchCode &&
                             selectedUserForDetail.branchCode.toUpperCase() !== selectedUserForDetail.branch.toUpperCase()
-                              ? ` — ${selectedUserForDetail.branchCode}`
+                              ? ` · ${selectedUserForDetail.branchCode}`
                               : ""
                           })`
                         : selectedUserForDetail.branchCode
@@ -1216,7 +1216,7 @@ export default function UserManagementPage() {
                   <div className="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-xl text-purple-900 dark:text-purple-300 text-xs">
                     <div className="font-bold flex items-center gap-1.5">
                       <Lock className="w-4 h-4 text-purple-600" />
-                      <span>System Administrator — Akses Administratif Penuh</span>
+                      <span>System Administrator: Akses Administratif Penuh</span>
                     </div>
                     <p className="text-[11px] text-purple-800 dark:text-purple-300/80 mt-1">
                       Mengelola seluruh konfigurasi teknis sistem SIAGA dan katalog peran.
@@ -1227,7 +1227,7 @@ export default function UserManagementPage() {
                     <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-emerald-900 dark:text-emerald-300 text-xs">
                       <div className="font-bold flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                        <span>DIIZINKAN (ALLOW) — HO Monitoring + Instruksi</span>
+                        <span>DIIZINKAN (ALLOW): HO Monitoring + Instruksi</span>
                       </div>
                       <p className="text-[11px] text-emerald-800 dark:text-emerald-300/80 mt-1">
                         Pengguna memiliki kewenangan membuat dan menerbitkan instruksi manajemen tanggap bencana nasional.
@@ -1237,7 +1237,7 @@ export default function UserManagementPage() {
                     <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl text-blue-900 dark:text-blue-300 text-xs">
                       <div className="font-bold flex items-center gap-1.5">
                         <Eye className="w-4 h-4 text-blue-600" />
-                        <span>DITOLAK (DENY) — HO Monitoring Saja</span>
+                        <span>DITOLAK (DENY): HO Monitoring Saja</span>
                       </div>
                       <p className="text-[11px] text-blue-800 dark:text-blue-300/80 mt-1">
                         Hak akses dibatasi hanya untuk monitoring read-only. Hak pembuatan instruksi manajemen dinonaktifkan melalui override perizinan khusus (<code className="font-mono bg-blue-100 dark:bg-blue-900/60 px-1 py-0.5 rounded">MANAGEMENT_INSTRUCTION_CREATE = DENY</code>).

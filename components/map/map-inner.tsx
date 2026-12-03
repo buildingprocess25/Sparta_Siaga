@@ -18,11 +18,11 @@ import { Store, SpatialRisk } from "@/types/store";
 import { Earthquake } from "@/types/disaster";
 import { getV1Coverage } from "@/lib/earthquake-v1-parameters";
 import {
-  ChevronRight,
-  ShieldAlert,
   ExternalLink,
   AlertTriangle,
   Loader2,
+  Waves,
+  Activity,
 } from "lucide-react";
 import {
   calculateAhoPercentage,
@@ -39,6 +39,16 @@ import {
 import { AhoLegend } from "./aho-legend";
 import { withAppBasePath } from "@/lib/app-base-path";
 import { getClusterZoomTarget, type ClusterZoomTarget } from "@/lib/map/cluster-zoom";
+import {
+  getBranchFocusTarget,
+  getBranchMarkerVariant,
+  getBranchStatus,
+  type BranchAssessmentInput,
+} from "@/lib/map/branch-map-status";
+import type { QuakeCardStatus } from "@/lib/earthquake-dashboard-status";
+import { BranchMapCard, type BranchCardMode } from "./branch-map-card";
+import { MapCardFrame, MapCardRow } from "./map-card-frame";
+import { shouldDrawV1Radius } from "@/lib/map/v1-radius";
 
 interface MapInnerProps {
   stores: Store[];
@@ -49,8 +59,8 @@ interface MapInnerProps {
   statusFilter: "all" | SpatialRisk;
   selectedStore: Store | null;
   onSelectStore: (store: Store) => void;
-  onSelectBranch?: (branch: BranchAggregationData) => void;
-  selectedBranch?: BranchAggregationData | null;
+  branchAssessment?: BranchAssessmentInput;
+  onMapCardOpen?: () => void;
   flyToTarget: { lat: number; lng: number; zoom?: number } | null;
   showRadar?: boolean;
   radarTileUrl?: string;
@@ -124,6 +134,48 @@ function ClusterZoomController({ target }: { target: ClusterZoomTarget | null })
   }, [target, map]);
 
   return null;
+}
+
+function resolveCssColor(variable: string, fallback: string): string {
+  if (typeof window === "undefined") return fallback;
+  const value = getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
+  return value || fallback;
+}
+
+// One detail at a time: opening a map card closes the store panel, and picking a store closes the card.
+function MapCardCoordinator({ selectedStoreId, onMapCardOpen }: { selectedStoreId: string | null; onMapCardOpen?: () => void }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!onMapCardOpen) return;
+    const handler = () => onMapCardOpen();
+    map.on("popupopen", handler);
+    return () => {
+      map.off("popupopen", handler);
+    };
+  }, [map, onMapCardOpen]);
+  useEffect(() => {
+    if (selectedStoreId) map.closePopup();
+  }, [map, selectedStoreId]);
+  return null;
+}
+
+function BranchPopupContent(props: {
+  branch: BranchAggregationData;
+  status: QuakeCardStatus | null;
+  mode: BranchCardMode;
+  onFocus: () => void;
+}) {
+  const map = useMap();
+  return (
+    <BranchMapCard
+      {...props}
+      onFocus={() => {
+        map.closePopup();
+        props.onFocus();
+      }}
+      onClose={() => map.closePopup()}
+    />
+  );
 }
 
 // Synchronize max zoom with active basemap capability to avoid "Zoom Level Not Supported" tiles
@@ -301,124 +353,107 @@ function FloodMarkerAndPopup({
         },
       }}
     >
-      <Popup
-        className={`custom-leaflet-popup ${isDark ? "popup-dark" : "popup-light"}`}
-        maxWidth={320}
-      >
-        <div
-          className={`p-3 rounded-xl border w-72 space-y-2.5 text-xs transition-colors ${
-            isDark
-              ? "bg-slate-900 text-white border-slate-700 shadow-2xl"
-              : "bg-white text-slate-900 border-slate-200 shadow-xl"
-          }`}
+      <Popup className="sparta-map-card-popup" closeButton={false} maxWidth={340} minWidth={260}>
+        <MapCardFrame
+          icon={<Waves className="size-4" />}
+          eyebrow={reportIdDisplay ? `Banjir · ${reportIdDisplay}` : "Banjir"}
+          title={report.title || "Laporan Banjir Lapangan (PetaBencana)"}
+          onClose={() => map.closePopup()}
+          action={{ label: actionLabel, onClick: handleNavigate }}
         >
-          {/* Header */}
-          <div className="flex items-center justify-between gap-2">
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
-              {reportIdDisplay}
-            </span>
-            {report.verificationStatus ? (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-600 text-white">
-                {report.verificationStatus}
-              </span>
-            ) : (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-600 text-white">
-                Laporan Warga
-              </span>
-            )}
-          </div>
+          <span className="inline-flex rounded-full bg-status-submitted-bg px-2 py-0.5 text-label font-medium text-status-submitted-fg">
+            {report.verificationStatus || "Laporan Warga"}
+          </span>
 
-          {/* Title */}
-          <h3 className={`font-bold text-sm leading-snug ${isDark ? "text-white" : "text-slate-900"}`}>
-            {report.title || "Laporan Banjir Lapangan (PetaBencana)"}
-          </h3>
-
-          {/* Reported Depth - Accurately labeled community report */}
           {report.depth != null && (
-            <div
-              className={`p-2 rounded-lg border text-xs ${
-                isDark
-                  ? "bg-blue-950/40 border-blue-800/60 text-blue-100"
-                  : "bg-blue-50/80 border-blue-200 text-blue-900"
-              }`}
-            >
-              <span className="block text-[10px] font-medium opacity-80 mb-0.5">
-                Ketinggian Air (Laporan Warga):
-              </span>
-              <strong className="text-sm font-bold text-red-600 dark:text-red-400">
-                {report.depth} cm
-              </strong>
+            <div className="rounded-md border border-border bg-muted p-2">
+              <span className="block text-label text-muted-foreground">Ketinggian air (laporan warga)</span>
+              <strong className="font-mono text-title font-semibold text-foreground">{report.depth} cm</strong>
             </div>
           )}
 
-          {/* Citizen Description / Text if provided */}
           {report.description && (
-            <div
-              className={`p-2 rounded-lg border text-[11px] leading-relaxed ${
-                isDark
-                  ? "bg-slate-800/60 border-slate-700/60 text-slate-300"
-                  : "bg-slate-50 border-slate-200 text-slate-700"
-              }`}
-            >
-              <span className="block text-[10px] font-semibold text-slate-400 mb-0.5">
-                Catatan Lapangan:
-              </span>
-              <p className="line-clamp-3">{report.description}</p>
+            <div className="rounded-md border border-border bg-muted p-2">
+              <span className="block text-label text-muted-foreground">Catatan lapangan</span>
+              <p className="line-clamp-3 text-foreground">{report.description}</p>
             </div>
           )}
 
-          {/* Photo if provided by API */}
           {report.imageUrl && (
-            <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
+            <div className="overflow-hidden rounded-md border border-border">
               <img
                 src={report.imageUrl}
-                alt="Foto Laporan Lapangan"
-                className="w-full h-28 object-cover hover:scale-105 transition-transform duration-300"
+                alt="Foto laporan lapangan"
+                className="h-28 w-full object-cover"
                 loading="lazy"
               />
             </div>
           )}
 
-          {/* Metadata */}
-          <div
-            className={`text-[11px] space-y-1 pt-1.5 border-t ${
-              isDark ? "border-slate-800 text-slate-400" : "border-slate-100 text-slate-500"
-            }`}
-          >
-            <div className="flex justify-between items-center">
-              <span>Sumber:</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                {report.source || "PetaBencana"}
-              </span>
-            </div>
-            {report.locationName && (
-              <div className="flex justify-between items-center">
-                <span>Wilayah:</span>
-                <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {report.locationName}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between items-center">
-              <span>Waktu:</span>
-              <span className="font-mono text-[10px] text-slate-700 dark:text-slate-300">
-                {formatWIBTime(report.timestamp)}
-              </span>
-            </div>
+          <div className="space-y-1 border-t border-border pt-2">
+            <MapCardRow label="Sumber" value={report.source || "PetaBencana"} valueClassName="font-sans" />
+            {report.locationName && <MapCardRow label="Wilayah" value={report.locationName} valueClassName="font-sans" />}
+            <MapCardRow label="Waktu" value={formatWIBTime(report.timestamp)} />
           </div>
-
-          {/* Action Button */}
-          <button
-            type="button"
-            onClick={handleNavigate}
-            className="w-full mt-2 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-          >
-            <span>{actionLabel}</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        </MapCardFrame>
       </Popup>
     </Marker>
+  );
+}
+
+function QuakePopupContent({ eq, v1Radius, depthGroup }: { eq: Earthquake; v1Radius: number | null; depthGroup: string }) {
+  const map = useMap();
+  const radiusText = v1Radius !== null ? `${v1Radius} km` : eq.magnitude < 4.0 ? "Hanya pemantauan" : "Tidak berlaku";
+  return (
+    <MapCardFrame
+      icon={<Activity className="size-4" />}
+      eyebrow={`Pusat gempa · ${eq.source || "BMKG"}`}
+      title={eq.title || eq.place || "Gempa"}
+      onClose={() => map.closePopup()}
+    >
+      <MapCardRow label="Magnitudo" value={`M ${eq.magnitude}`} />
+      <MapCardRow label="Kedalaman" value={eq.depth} />
+      <MapCardRow label="Radius V1" value={radiusText} />
+      <MapCardRow label="Kelompok kedalaman" value={depthGroup} valueClassName="font-sans" />
+      <MapCardRow label="Waktu" value={eq.time || eq.date} valueClassName="font-sans" />
+
+      <details className="rounded-md border border-border bg-muted px-2 py-1.5 text-label text-muted-foreground">
+        <summary className="cursor-pointer font-medium text-foreground">Apa itu V1?</summary>
+        <p className="mt-1 leading-snug">
+          Radius V1 adalah batas pencarian awal / fallback operasional SPARTA, bukan batas mutlak kerusakan. Toko di luar
+          V1 tetap dapat terkualifikasi jika intensitas MMI resmi &ge; 6.0; berada di luar V1 tidak membuktikan keamanan
+          fisik.
+        </p>
+      </details>
+
+      {eq.felt && (
+        <p className="text-label text-muted-foreground">
+          Wilayah merasakan guncangan (MMI): <span className="font-medium text-foreground">{eq.felt}</span>
+        </p>
+      )}
+
+      {eq.potensiText && (
+        <p
+          className={`rounded-md px-2 py-1.5 text-label font-medium ${
+            eq.potensiTsunami ? "bg-status-rejected-bg text-status-rejected-fg" : "bg-muted text-foreground"
+          }`}
+        >
+          {eq.potensiText}
+        </p>
+      )}
+
+      {eq.shakemapUrl && (
+        <a
+          href={eq.shakemapUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-label font-medium text-primary hover:underline"
+        >
+          Lihat Shakemap BMKG
+          <ExternalLink className="size-3.5" aria-hidden="true" />
+        </a>
+      )}
+    </MapCardFrame>
   );
 }
 
@@ -431,8 +466,8 @@ export default function MapInner({
   statusFilter,
   selectedStore,
   onSelectStore,
-  onSelectBranch,
-  selectedBranch,
+  branchAssessment,
+  onMapCardOpen,
   flyToTarget,
   showRadar = false,
   radarTileUrl,
@@ -445,6 +480,15 @@ export default function MapInner({
   const isDark = theme === "dark";
   const [currentZoom, setCurrentZoom] = useState(5);
   const [clusterZoomTarget, setClusterZoomTarget] = useState<ClusterZoomTarget | null>(null);
+  // The map renders on canvas, which cannot read CSS variables, so the token is resolved once per theme.
+  const incidentRed = useMemo(() => resolveCssColor("--incident-red", "#c81e1e"), [theme]);
+  const focusBranch = (branch: BranchAggregationData) => {
+    const b = branch.bounds;
+    const points = b
+      ? [{ latitude: b.south, longitude: b.west }, { latitude: b.north, longitude: b.east }]
+      : [{ latitude: branch.latitude, longitude: branch.longitude }];
+    setClusterZoomTarget(getBranchFocusTarget(points, currentZoom));
+  };
   const [mapBounds, setMapBounds] = useState<L.LatLngBounds | null>(null);
 
   const handleBoundsChange = React.useCallback((bounds: L.LatLngBounds) => {
@@ -525,6 +569,10 @@ export default function MapInner({
         totalStores: number;
         storesWithTickets: number;
         totalTickets: number;
+        south: number;
+        west: number;
+        north: number;
+        east: number;
       }
     >();
 
@@ -543,6 +591,10 @@ export default function MapInner({
           totalStores: 1,
           storesWithTickets: hasTicket ? 1 : 0,
           totalTickets: ticketCount,
+          south: store.latitude,
+          west: store.longitude,
+          north: store.latitude,
+          east: store.longitude,
         });
       } else {
         existing.sumLat += store.latitude;
@@ -550,6 +602,10 @@ export default function MapInner({
         existing.totalStores += 1;
         if (hasTicket) existing.storesWithTickets += 1;
         existing.totalTickets += ticketCount;
+        existing.south = Math.min(existing.south, store.latitude);
+        existing.west = Math.min(existing.west, store.longitude);
+        existing.north = Math.max(existing.north, store.latitude);
+        existing.east = Math.max(existing.east, store.longitude);
       }
     }
 
@@ -565,6 +621,7 @@ export default function MapInner({
           storesWithTickets: item.storesWithTickets,
           totalTickets: item.totalTickets,
           percentage,
+          bounds: { south: item.south, west: item.west, north: item.north, east: item.east },
         });
       }
     });
@@ -664,6 +721,10 @@ export default function MapInner({
         count: number;
         dangerCount: number;
         warningCount: number;
+        south: number;
+        west: number;
+        north: number;
+        east: number;
       }
     >();
 
@@ -686,6 +747,10 @@ export default function MapInner({
           count: 1,
           dangerCount: isDanger ? 1 : 0,
           warningCount: isWarning ? 1 : 0,
+          south: store.latitude,
+          west: store.longitude,
+          north: store.latitude,
+          east: store.longitude,
         });
       } else {
         existing.sumLat += store.latitude;
@@ -693,6 +758,10 @@ export default function MapInner({
         existing.count += 1;
         if (isDanger) existing.dangerCount += 1;
         if (isWarning) existing.warningCount += 1;
+        existing.south = Math.min(existing.south, store.latitude);
+        existing.west = Math.min(existing.west, store.longitude);
+        existing.north = Math.max(existing.north, store.latitude);
+        existing.east = Math.max(existing.east, store.longitude);
       }
     }
 
@@ -711,6 +780,7 @@ export default function MapInner({
           totalStores: incidentOnly ? item.dangerCount + item.warningCount : item.count,
           dangerCount: item.dangerCount,
           warningCount: item.warningCount,
+          bounds: { south: item.south, west: item.west, north: item.north, east: item.east },
         });
       }
     });
@@ -855,6 +925,7 @@ export default function MapInner({
       >
         <BasemapZoomSync maxZoom={mapMaxZoom} />
         <ClusterZoomController target={clusterZoomTarget} />
+        <MapCardCoordinator selectedStoreId={selectedStore?.id ?? null} onMapCardOpen={onMapCardOpen} />
 
         {/* Basemap Tile Layer */}
         <TileLayer
@@ -885,20 +956,21 @@ export default function MapInner({
         {/* 1. DISASTER EPICENTERS & V1 EVALUATION RADIUS (6 November 2026 Operational Decision) */}
         {showEarthquakes &&
           earthquakes.map((eq) => {
-            const coverage = eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? 10);
+            const coverage = eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? Number.NaN);
             const v1Radius = eq.v1DistanceKm ?? coverage.v1DistanceKm;
 
             return (
               <React.Fragment key={eq.id}>
-                {/* Radius Pencarian / Fallback V1 Operasional SPARTA (Bukan Batas Kerusakan Mutlak) */}
-                {v1Radius !== null && v1Radius > 0 && (
+                {/* V1 search radius (not a damage boundary). Drawn only for the focused earthquake, or for
+                    every earthquake from zoom 7, so national view is not covered by overlapping circles. */}
+                {v1Radius !== null && v1Radius > 0 && shouldDrawV1Radius(eq.id, selectedEarthquakeId, currentZoom) && (
                   <Circle
                     center={[eq.latitude, eq.longitude]}
                     radius={v1Radius * 1000}
                     pathOptions={{
-                      color: "#dc2626",
-                      fillColor: "#dc2626",
-                      fillOpacity: 0.14,
+                      color: incidentRed,
+                      fillColor: incidentRed,
+                      fillOpacity: 0.12,
                       weight: 2,
                       dashArray: "6, 6",
                     }}
@@ -910,91 +982,8 @@ export default function MapInner({
                   position={[eq.latitude, eq.longitude]}
                   icon={createEpicenterIcon(eq, eq.id === selectedEarthquakeId)}
                 >
-                  <Popup className={`custom-leaflet-popup ${isDark ? "popup-dark" : "popup-light"}`}>
-                    <div className={`p-3.5 rounded-xl border w-72 space-y-2 text-xs transition-colors ${
-                      isDark
-                        ? "bg-slate-900 text-white border-slate-700 shadow-2xl"
-                        : "bg-white text-slate-900 border-slate-200 shadow-xl"
-                    }`}>
-                      <div className={`flex items-center gap-1.5 font-bold ${isDark ? "text-red-400" : "text-red-600"}`}>
-                        <ShieldAlert className={`w-4 h-4 shrink-0 ${isDark ? "text-red-500" : "text-red-600"}`} />
-                        <span>Pusat Gempa ({eq.source || "BMKG"})</span>
-                      </div>
-
-                      <p className={`font-semibold leading-snug ${isDark ? "text-white" : "text-slate-900"}`}>
-                        {eq.title || eq.place}
-                      </p>
-
-                      <div className={`grid grid-cols-2 gap-1 text-[11px] pt-1 border-t ${
-                        isDark ? "text-slate-300 border-slate-800" : "text-slate-600 border-slate-100"
-                      }`}>
-                        <div>
-                          <span className={isDark ? "text-slate-500" : "text-slate-500"}>Magnitudo:</span>{" "}
-                          <strong className={isDark ? "text-white" : "text-slate-900"}>M {eq.magnitude}</strong>
-                        </div>
-                        <div>
-                          <span className={isDark ? "text-slate-500" : "text-slate-500"}>Kedalaman:</span>{" "}
-                          <strong className={isDark ? "text-white" : "text-slate-900"}>{eq.depth}</strong>
-                        </div>
-                      </div>
-
-                      <div className={`p-2 rounded-lg border text-[10px] space-y-1 ${
-                        isDark ? "bg-slate-950/70 border-slate-800" : "bg-slate-50 border-slate-200 text-slate-700"
-                      }`}>
-                        <div className="flex justify-between items-center">
-                          <span className={`font-bold ${isDark ? "text-red-400" : "text-red-600"}`}>Radius Pencarian/Fallback V1:</span>
-                          <span className={`font-mono font-bold ${isDark ? "text-white" : "text-slate-900"}`}>
-                            {v1Radius !== null ? `${v1Radius} km` : (eq.magnitude < 4.0 ? "Hanya Pemantauan" : "Tidak Berlaku")}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className={isDark ? "text-slate-400" : "text-slate-600"}>Kelompok Kedalaman:</span>
-                          <span className={`font-mono ${isDark ? "text-slate-300" : "text-slate-700"}`}>{coverage.depthGroup}</span>
-                        </div>
-                      </div>
-
-                      <p className={`text-[9px] italic leading-tight ${isDark ? "text-slate-400" : "text-slate-500"}`}>
-                        Radius V1 adalah batas pencarian awal / fallback operasional SPARTA, bukan batas mutlak kerusakan. Toko di luar V1 tetap dapat terkualifikasi jika intensitas MMI resmi &ge; 6.0; berada di luar V1 tidak membuktikan keamanan fisik.
-                      </p>
-
-                      <div className={`text-[10px] ${isDark ? "text-slate-400" : "text-slate-500"}`}>
-                        Waktu: {eq.time || eq.date}
-                      </div>
-
-                      {eq.felt && (
-                        <div className={`text-[10px] ${isDark ? "text-slate-300" : "text-slate-600"}`}>
-                          Wilayah merasakan guncangan (MMI): <span className="font-medium">{eq.felt}</span>
-                        </div>
-                      )}
-
-                      {eq.potensiText && (
-                        <div
-                          className={`p-1.5 rounded text-[10px] font-bold ${
-                            eq.potensiTsunami
-                              ? "bg-red-600 text-white animate-pulse"
-                              : isDark ? "bg-slate-800 text-slate-300" : "bg-slate-100 text-slate-700 border border-slate-200"
-                          }`}
-                        >
-                          {eq.potensiText}
-                        </div>
-                      )}
-
-                      {eq.shakemapUrl && (
-                        <a
-                          href={eq.shakemapUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`w-full mt-2 py-1.5 px-3 rounded-lg font-medium text-xs flex items-center justify-center gap-1.5 transition-colors border ${
-                            isDark
-                              ? "bg-slate-800 hover:bg-slate-700 text-cyan-300 border-slate-700"
-                              : "bg-slate-100 hover:bg-slate-200 text-cyan-700 border-slate-200"
-                          }`}
-                        >
-                          <span>Lihat Shakemap BMKG</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
-                    </div>
+                  <Popup className="sparta-map-card-popup" closeButton={false} maxWidth={340} minWidth={260}>
+                    <QuakePopupContent eq={eq} v1Radius={v1Radius} depthGroup={coverage.depthGroup} />
                   </Popup>
                 </Marker>
               </React.Fragment>
@@ -1027,24 +1016,31 @@ export default function MapInner({
           <>
             {/* LEVEL NASIONAL / PROVINSI (Zoom <= 7): Titik Percabang (Anchored Flag) */}
             {currentZoom <= 7 &&
-              branchAggregations.map((branch) => (
-                <Marker
-                  key={branch.cabang}
-                  position={[branch.latitude, branch.longitude]}
-                  icon={createBranchFlagIcon(branch, false, selectedBranch?.cabang === branch.cabang)}
-                  eventHandlers={{
-                    click: () => {
-                      onSelectBranch?.(branch);
-                    },
-                  }}
-                >
-                  <Tooltip direction="top" offset={[0, -28]} opacity={0.95}>
-                    <div className="text-xs font-semibold text-slate-900 px-1">
-                      Cabang {branch.cabang}: {branch.totalStores} Toko (Klik untuk ringkasan)
-                    </div>
-                  </Tooltip>
-                </Marker>
-              ))}
+              branchAggregations.map((branch) => {
+                const status = getBranchStatus(branch.cabang, branchAssessment ?? null);
+                const variant = getBranchMarkerVariant(status, currentZoom);
+                return (
+                  <Marker
+                    key={`${branch.cabang}-${variant}-${status?.tone ?? "none"}`}
+                    position={[branch.latitude, branch.longitude]}
+                    icon={createBranchFlagIcon(branch, false, { tone: status?.tone ?? null, variant })}
+                  >
+                    <Tooltip direction="top" offset={[0, variant === "dot" ? -8 : -28]} opacity={0.95}>
+                      <div className="text-xs font-semibold text-slate-900 px-1">
+                        Cabang {branch.cabang}: {branch.totalStores} toko
+                      </div>
+                    </Tooltip>
+                    <Popup className="sparta-map-card-popup" closeButton={false} maxWidth={340} minWidth={260}>
+                      <BranchPopupContent
+                        branch={branch}
+                        status={status}
+                        mode={locationMode === "event" ? "event" : "store"}
+                        onFocus={() => focusBranch(branch)}
+                      />
+                    </Popup>
+                  </Marker>
+                );
+              })}
 
             {/* LEVEL REGIONAL / KABUPATEN (Zoom 8–12): Circular Aggregate Cluster */}
             {currentZoom >= 8 &&
@@ -1186,16 +1182,15 @@ export default function MapInner({
             {/* LEVEL CABANG (Zoom <= 7): Agregasi per Cabang (Anchored Flag) */}
             {currentZoom <= 7 &&
               ahoBranchAggregations.map((branch) => {
-                const isSelected = selectedBranch?.cabang === branch.cabang;
                 return (
                   <Marker
                     key={`aho-branch-${branch.cabang}`}
                     position={[branch.latitude, branch.longitude]}
-                    icon={createBranchFlagIcon(branch, true, isSelected)}
-                    eventHandlers={{
-                      click: () => onSelectBranch?.(branch),
-                    }}
+                    icon={createBranchFlagIcon(branch, true, { variant: "pill" })}
                   >
+                    <Popup className="sparta-map-card-popup" closeButton={false} maxWidth={340} minWidth={260}>
+                      <BranchPopupContent branch={branch} status={null} mode="aho" onFocus={() => focusBranch(branch)} />
+                    </Popup>
                     <Tooltip direction="top" offset={[0, -28]} opacity={0.95}>
                       <div className="text-xs font-semibold text-slate-900 px-1 py-0.5">
                         <span className="font-bold">Cabang {branch.cabang}</span>: {formatAhoBadgeLabel(branch.totalStores, branch.storesWithTickets ?? 0)} ({(branch.percentage ?? 0).toFixed(1)}%)

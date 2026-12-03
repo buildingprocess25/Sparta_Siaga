@@ -253,6 +253,33 @@
   background: #0f172a !important;
 }
 
+/* Keyboard focus for controls that remove the browser outline without their own replacement
+   (audit-001 No. 12). Unlayered so it wins over the outline-none utility; controls that already
+   draw a focus ring keep only theirs. */
+.outline-none:focus-visible:not([class*="focus-visible:ring"]):not([class*="focus-visible:outline"]):not([class*="focus:ring"]) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Map cards (branch, earthquake, flood): the card draws its own surface from theme tokens. */
+.sparta-map-card-popup .leaflet-popup-content-wrapper {
+  background: transparent !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+.sparta-map-card-popup .leaflet-popup-content {
+  margin: 0 !important;
+  width: auto !important;
+  line-height: normal !important;
+}
+
+.sparta-map-card-popup .leaflet-popup-tip {
+  background: var(--card) !important;
+  box-shadow: none !important;
+}
+
 /* Mobile Safe Area & Touch Target utilities (antislop-layoutmobile) */
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);

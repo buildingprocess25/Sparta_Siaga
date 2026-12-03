@@ -112,16 +112,20 @@ export function OperationalReportCenter({
 
   const isSystemAdmin = identity?.systemRole === "ADMIN";
   const isHoViewer = identity?.scope === "HO" && !isSystemAdmin;
+  const actorRoleLower = (identity?.businessRole || identity?.role || "").toLowerCase();
   const canTriggerEstimation = !isSystemAdmin && Boolean(identity?.effectivePermissions?.ESTIMATION_TRIGGER);
-  const canUpdateProgress = !isHoViewer && (
-    isSystemAdmin ||
+  const canUpdateProgress = !isHoViewer && !isSystemAdmin && (
     Boolean(identity?.effectivePermissions?.REPORT_UPDATE_PROGRESS) ||
     Boolean(identity?.effectivePermissions?.REPORT_CONFIRM) ||
     Boolean(identity?.effectivePermissions?.REPORT_CLOSE) ||
     Boolean(identity?.effectivePermissions?.COMPLETION_SUBMIT) ||
     Boolean(identity?.effectivePermissions?.COMPLETION_APPROVE_COORDINATOR)
   );
-  const canCreateReport = Boolean(identity) && !isHoViewer && !isSystemAdmin;
+  const canCreateReport =
+    Boolean(identity) &&
+    !isHoViewer &&
+    !isSystemAdmin &&
+    ["bms", "bes", "bbs", "bm"].includes(actorRoleLower);
 
   // Contextual Modal States
   const [selectedProgressReport, setSelectedProgressReport] = useState<IncidentRecord | null>(null);
@@ -146,10 +150,15 @@ export function OperationalReportCenter({
       return null;
     }
 
-    const userRole = (identity?.role || "").toLowerCase();
+    const userRole = (identity?.businessRole || identity?.role || "").toLowerCase();
     const userBranch = (identity?.branch || "").trim().toLowerCase();
     const repBranch = (inc.branch || "").trim().toLowerCase();
-    const isSameBranch = !userBranch || userBranch === repBranch;
+    const userBranchCode = (identity?.branchCode || "").trim().toLowerCase();
+    const repBranchCode = (inc.branchCode || "").trim().toLowerCase();
+    const isSameBranch =
+      userBranchCode && repBranchCode
+        ? userBranchCode === repBranchCode
+        : Boolean(userBranch) && userBranch === repBranch;
     const isSysAdmin = identity?.systemRole === "ADMIN";
 
     const tkp = (inc.tkpType || (inc.locationKind === "FACILITY" ? "dc" : "toko")).toLowerCase();
@@ -206,7 +215,7 @@ export function OperationalReportCenter({
     }
 
     // 4. Penanganan Kerusakan / Kesiapan Kerja
-    if (["confirmed_affected", "WAITING_ESTIMATION"].includes(inc.status)) {
+    if (["confirmed_affected", "WAITING_ESTIMATION", "in_estimation", "awaiting_spk", "spk_issued"].includes(inc.status)) {
       return {
         label: "Penanganan Kerusakan",
         icon: Wrench,
@@ -221,7 +230,7 @@ export function OperationalReportCenter({
     }
 
     // 5. Work in Progress / Completion Review
-    if (inc.status === "in_maintenance") {
+    if (["in_maintenance", "in_construction"].includes(inc.status)) {
       const currentProgress = inc.progress ?? 0;
       if (currentProgress < 100) {
         return {

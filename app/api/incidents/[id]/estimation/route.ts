@@ -2,8 +2,13 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { dbGetIncidentById } from "@/lib/incident-db";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
-import { checkUserPermission } from "@/lib/permission-service";
-import { EstimationIntegrationService, HandlerType } from "@/lib/estimation-service";
+import { checkUserPermission, getExpectedSpecialistRole } from "@/lib/permission-service";
+import {
+  AUTO_INIT_ESTIMATION_NOTE_PREFIX,
+  EstimationIntegrationService,
+  HandlerType,
+  resolveHandlerForIncident,
+} from "@/lib/estimation-service";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -60,10 +65,20 @@ export async function POST(request: Request, { params }: RouteContext) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // 2. Pengguna HO hanya read-only
-    if (sessionUser.scope === "HO" && sessionUser.systemRole !== "ADMIN") {
+    // 2. Pengguna HO dan System Admin tidak berwenang melakukan aksi operasional
+    if (sessionUser.scope === "HO") {
       return NextResponse.json(
         { error: "Forbidden: Pengguna HO hanya memiliki hak akses baca (read-only)." },
+        { status: 403 }
+      );
+    }
+
+    if (sessionUser.systemRole === "ADMIN") {
+      return NextResponse.json(
+        {
+          error: "Forbidden: System Administrator tidak berwenang memicu estimasi operasional (Zero Operational Bypass).",
+          code: "ADMIN_OPERATIONAL_BYPASS_BLOCKED",
+        },
         { status: 403 }
       );
     }
@@ -117,33 +132,20 @@ export async function POST(request: Request, { params }: RouteContext) {
       );
     }
 
-    // 5. Tentukan Handler otomatis berdasarkan TKP (Toko -> BMS, DC/Warehouse -> BES)
-    const tkp = (incident.tkpType || "toko").trim().toLowerCase();
-    const isTkpDc = tkp === "dc";
-    const autoHandler: HandlerType = isTkpDc ? "BES" : "BMS";
-
-    // Validasi kesesuaian role dengan jenis lokasi (hanya berlaku jika bukan Admin)
+    // 5. Tentukan Handler otomatis berdasarkan TKP (Toko -> BMS, DC/Warehouse -> BES, Building -> BUILDING)
+    const autoHandler: HandlerType = resolveHandlerForIncident(incident);
+    const expectedRole = getExpectedSpecialistRole(incident);
     const actorRole = (sessionUser.role || "").toLowerCase();
-    const isSysAdmin = sessionUser.systemRole === "ADMIN";
-    if (!isSysAdmin) {
-      if (isTkpDc && actorRole === "bms") {
-        return NextResponse.json(
-          {
-            error: "Laporan DC/Warehouse ditangani oleh petugas BES, bukan BMS.",
-            code: "ROLE_LOCATION_MISMATCH",
-          },
-          { status: 403 }
-        );
-      }
-      if (!isTkpDc && actorRole === "bes") {
-        return NextResponse.json(
-          {
-            error: "Laporan Toko ditangani oleh petugas BMS, bukan BES.",
-            code: "ROLE_LOCATION_MISMATCH",
-          },
-          { status: 403 }
-        );
-      }
+
+    // Validasi kesesuaian role dengan jenis lokasi
+    if (actorRole !== expectedRole) {
+      return NextResponse.json(
+        {
+          error: `Estimasi lokasi ini hanya dapat dipicu oleh spesialis ${expectedRole.toUpperCase()} cabang terkait.`,
+          code: "ROLE_LOCATION_MISMATCH",
+        },
+        { status: 403 }
+      );
     }
 
     // 6. Cek server-side permission ESTIMATION_TRIGGER
@@ -165,9 +167,49 @@ export async function POST(request: Request, { params }: RouteContext) {
       );
     }
 
-    // 7. Cek duplicate protection (1 active route per report)
+    const body = await request.json().catch(() => ({}));
+
+    // 7. Cek duplicate protection (izinkan klaim 1x jika rute baru disiapkan otomatis saat approval BnM)
     const existingRoute = await EstimationIntegrationService.getRouteByReportId(id);
     if (existingRoute) {
+      const isAutoInitUnclaimed =
+        existingRoute.status === "WAITING_ESTIMATION" &&
+        Boolean(existingRoute.notes?.startsWith(AUTO_INIT_ESTIMATION_NOTE_PREFIX));
+
+      if (isAutoInitUnclaimed) {
+        const claimed = await EstimationIntegrationService.claimAutoInitializedRoute({
+          reportId: id,
+          actor: {
+            id: sessionUser.id,
+            name: sessionUser.name,
+          },
+          notes: typeof body.notes === "string" ? body.notes : null,
+        });
+
+        try {
+          const { assignIncidentPicForPersistedAction } = await import("@/lib/incident-assignment");
+          const { getDbPool } = await import("@/lib/db");
+          await assignIncidentPicForPersistedAction(getDbPool(), {
+            incidentId: id,
+            userId: sessionUser.id,
+            branch: sessionUser.branch,
+            branchCode: sessionUser.branchCode,
+            role: sessionUser.role,
+            action: "ESTIMATION_TRIGGERED",
+          });
+        } catch (picErr) {
+          console.warn("[estimation/route] Auto-assign PIC warning:", picErr);
+        }
+
+        return NextResponse.json(
+          {
+            message: "Rute estimasi berhasil diaktifkan.",
+            data: claimed,
+          },
+          { status: 201 }
+        );
+      }
+
       return NextResponse.json(
         {
           error:
@@ -178,10 +220,8 @@ export async function POST(request: Request, { params }: RouteContext) {
       );
     }
 
-    // 8. Tentukan handler (Otomatis berdasarkan lokasi; pilihan manual ditiadakan)
-    const body = await request.json().catch(() => ({}));
-    const rawHandler = (body.handler || body.handlerType || "").toString().trim().toUpperCase();
-    const handlerType: HandlerType = rawHandler === "BES" || rawHandler === "BMS" ? (rawHandler as HandlerType) : autoHandler;
+    // 8. Handler ditentukan secara otoritatif oleh server berdasarkan TKP
+    const handlerType: HandlerType = autoHandler;
 
     // 9. Create routing record (clean, no fake data, initial status WAITING_ESTIMATION)
     const created = await EstimationIntegrationService.createRoute({

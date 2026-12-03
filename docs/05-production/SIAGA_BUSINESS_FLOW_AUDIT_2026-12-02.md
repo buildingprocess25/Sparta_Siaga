@@ -79,17 +79,25 @@ Status: hasil audit saja. Belum ada perbaikan.
 - Detail sudah dicatat di `anti-slop/audit-001-2026-12-02.md` No. 1 dan 2.
 - Secara bisnis, gempa < M4,0 seharusnya "monitoring saja", tetapi kartu dashboard tetap merah dengan "18 Toko dalam pantauan" yang bukan hasil kejadian itu.
 - Ini bertentangan dengan to-do No. 8 dan No. 9.
+- **Status 2 Des 2026: diperbaiki, belum di-commit.**
+  - Warna kartu "Gempa terkini" kini mengikuti keputusan 6 November 2026 (`Laporan_Keputusan_Pemantauan_Gempa_SPARTA.pdf`). Merah: M4,0 ke atas dengan toko yang lolos V1 + MMI. Kuning: masih dalam masa tunggu 10 menit atau belum ada hasil penilaian. Hijau: di bawah M4,0 atau hasil penilaian kosong.
+  - Pengguna cabang hanya melihat merah kalau ada toko di cabangnya yang lolos; HO dan Admin melihat hasil nasional.
+  - Angka toko diambil dari hasil penilaian gempa itu sendiri lewat `GET /api/earthquakes/[id]/assessment` (hanya jumlah per cabang, tanpa detail toko). Teks "18 Toko dalam pantauan" dihapus.
+  - Sekaligus: badge "Verifikasi" memakai token status (lolos kontras AA) dan tanggal laporan tampil dalam format WIB.
+  - Test: `tests/earthquake-dashboard-status.test.tsx` (11 test).
 
 **B-5. LOW: Guard kejadian sintetis bisa salah menolak gempa asli.**
 - Lokasi: `lib/server-daemon.ts:632-636`.
 - Kejadian dianggap uji jika judulnya mengandung `test|simul|uji|demo` di posisi mana pun.
 - Nama wilayah asli yang memuat potongan kata itu akan dilewati tanpa laporan.
 - Arah perbaikan: cocokkan kata utuh, atau hanya periksa ID/penanda simulasi, bukan judul BMKG.
+- **Status 2 Des 2026: diperbaiki, belum di-commit.** Penyaring dipindah ke `lib/earthquake-source-guard.ts`. ID tetap dicek per potongan kata (ID resmi tidak memuatnya); judul hanya dianggap uji bila memuat kata utuh test/simulasi/simulation/uji/ujicoba/demo. Nama tempat seperti Pujiharjo atau Demota tidak lagi tertolak. Test: `tests/earthquake-source-and-depth-guards.test.ts`.
 
 **B-6. LOW: Kedalaman tidak valid dianggap 10 km di `getV1Coverage`.**
 - Lokasi: `lib/earthquake-v1-parameters.ts:57`.
 - Workflow utama aman, karena menolak kedalaman tidak valid sebelum menilai (`earthquake-v1-mmi-service.ts:602`).
 - Pemanggil lain (radius V1 di peta, popup) bisa menampilkan radius untuk kedalaman yang sebenarnya tidak diketahui.
+- **Status 2 Des 2026: diperbaiki, belum di-commit.** Kedalaman tidak diketahui atau negatif kini tidak punya rentang V1 (kecuali M8,0 ke atas yang mencakup semua kelompok) dan kelompoknya tertulis "Kedalaman tidak diketahui". Angka 10 km karangan juga dihapus dari pemanggil: halaman alerts, daftar gempa, peta, `haversine.ts`, dan `earthquake-reconciliation.ts`. Test yang sama.
 
 **B-7. INFO: Penerima notifikasi tercatat `recipientGroup: "BMS"`.**
 - Baca notifikasi bencana bersifat nasional untuk semua pengguna yang punya `NOTIFICATION_VIEW` (`notification-access.ts`), jadi BMC dan BnM tetap bisa melihatnya.
@@ -108,6 +116,15 @@ Status: hasil audit saja. Belum ada perbaikan.
   - Sebab 3: test 9–12 menguji endpoint baca grant Portal yang tidak pernah ada. Sejak 24 Nov 2026 `querySpartaBatchModuleGrants` sengaja selalu `UNVERIFIED`, sesuai `SIAGA_PORTAL_INTEGRATION_MASTER_CONTEXT.md:126`. Perbaikan: diganti satu test yang mengunci kontrak sekarang (selalu `UNVERIFIED`, tidak pernah `NO_GRANT`, dan Portal tidak dipanggil).
   - Hasil: 9/9 lulus. Penjaga sysadmin dan user SSO terbukti menolak demote, nonaktif, hapus, dan ganti password. Ketiga akun uji tidak berubah.
   - Perlu dicek di Production (oleh pengguna): apakah email System Administrator darurat berakhiran `@sparta-siaga.local`. Kalau ya, login password lokal akun itu ditolak di Production oleh `canUseSessionIdentity`, dan akun itu hanya bisa masuk lewat SSO. Ini sesuai catatan handover, tapi perlu dipastikan disengaja.
+  - **Sudah dicek pengguna 2 Des 2026 (screenshot `/admin/users` Production):** email System Administrator darurat adalah `siaga@admin.com` (bukan `.local`), sumber LOKAL, status ACTIVE, "Terhubung SSO". Aturan `canUseSessionIdentity` tidak memblokirnya. Tidak ada tindakan lanjutan.
+
+**B-9. MEDIUM: Sisa data uji di Production (permintaan pengguna 3 Des 2026: Production hanya memakai data asli BMKG/USGS).**
+- Sudah aman sebelumnya: rute simulasi, Mode Pengujian, dan Quick Login ditolak server di Production; tab "Mode Pengujian" di Pengaturan hanya tampil bila server mengizinkan simulasi.
+- **Diperbaiki 3 Des 2026, belum di-commit:**
+  - Log distribusi WhatsApp tidak lagi mencatat nomor rekaan `+6280000000x`. Penerima tertulis "WhatsApp belum dikonfigurasi" dengan status `not_configured`.
+  - Kode popup uji berisi data rekaan "Gempa M5,6 Cabang SIDOARJO" di Notification Center dihapus.
+  - Test: `tests/production-no-fabricated-data.test.ts`.
+- Ekosistem dummy `/pengujian` tetap dipertahankan: worker dummy memakai gempa asli BMKG/USGS, hanya toko, akun, dan database (`siaga_dummy`) yang terpisah, dan tidak mengirim push.
 
 ## 3. Yang sudah dibuktikan oleh test (dari kode test, bukan dijalankan ulang di audit ini)
 

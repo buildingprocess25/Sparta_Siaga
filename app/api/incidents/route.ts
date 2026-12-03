@@ -166,7 +166,7 @@ export async function POST(request: Request) {
     if (!isBMM && !isBMS && !isBES && !isBBS) {
       return NextResponse.json(
         {
-          error: "Akses ditolak: Peran pengguna tidak memiliki hak untuk membuat laporan kejadian baru. Hanya BMS (Toko), BES (DC), dan BBS (Gedung/Kantor) yang berwenang.",
+          error: "Akses ditolak: Peran pengguna tidak memiliki hak untuk membuat laporan kejadian baru. Hanya BMS (Toko), BES (DC), BBS (Gedung/Kantor), dan BnM Manajer cabang terkait yang berwenang.",
           code: "UNAUTHORIZED_REPORT_CREATOR_ROLE",
         },
         { status: 403 }

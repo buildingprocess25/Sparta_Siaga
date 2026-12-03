@@ -126,8 +126,10 @@ export async function listSharedQueue(user: {
       where.push(`${branchSqlKey("i.branch")} = ${branchSqlParameter(`$${values.length}`)}`);
     }
   }
-  if (user.role === "bms") where.push("COALESCE(i.location_kind, 'STORE') = 'STORE'");
-  if (user.role === "bes") where.push("i.location_kind = 'FACILITY'");
+  const role = (user.role || "").toLowerCase();
+  if (role === "bms") where.push("COALESCE(i.tkp_type, 'toko') = 'toko' AND COALESCE(i.location_kind, 'STORE') = 'STORE'");
+  if (role === "bes") where.push("(i.tkp_type = 'dc' OR i.location_kind = 'FACILITY')");
+  if (role === "bbs") where.push("i.tkp_type = 'building'");
   const { rows } = await getDbPool().query(
     `SELECT i.id, i.canonical_event_id, i.location_kind, i.location_id,
             COALESCE(i.location_name_snapshot, i.store_name) AS location_name,

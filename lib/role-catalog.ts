@@ -39,7 +39,7 @@ export const CANONICAL_HUMAN_ROLES: readonly BusinessRoleDefinition[] = [
     scope: "HO",
     category: "LEGACY",
     selectable: false,
-    description: "Pemantau nasional lintas cabang dan administrasi operasional HO (Legacy — dikonsolidasi ke Admin).",
+    description: "Pemantau nasional lintas cabang dan administrasi operasional HO (Legacy, dikonsolidasi ke Admin).",
   },
   {
     key: "gm_ho",
@@ -48,7 +48,7 @@ export const CANONICAL_HUMAN_ROLES: readonly BusinessRoleDefinition[] = [
     scope: "HO",
     category: "LEGACY",
     selectable: false,
-    description: "Manajemen eksekutif HO (Legacy — dikonsolidasi ke Admin).",
+    description: "Manajemen eksekutif HO (Legacy, dikonsolidasi ke Admin).",
   },
   {
     key: "sm_ho",
@@ -57,7 +57,7 @@ export const CANONICAL_HUMAN_ROLES: readonly BusinessRoleDefinition[] = [
     scope: "HO",
     category: "LEGACY",
     selectable: false,
-    description: "Senior Manajemen HO (Legacy — dikonsolidasi ke Admin).",
+    description: "Senior Manajemen HO (Legacy, dikonsolidasi ke Admin).",
   },
 
   // --- BRANCH ---
@@ -77,7 +77,7 @@ export const CANONICAL_HUMAN_ROLES: readonly BusinessRoleDefinition[] = [
     scope: "BRANCH",
     category: "BRANCH",
     selectable: false,
-    description: "Personil lapangan gerai ritel (NONAKTIF — dinonaktifkan sesuai kebijakan restrukturisasi, data historis dipertahankan).",
+    description: "Personil lapangan gerai ritel (NONAKTIF: dinonaktifkan sesuai kebijakan restrukturisasi, data historis dipertahankan).",
   },
   {
     key: "bms",
@@ -148,7 +148,7 @@ export const SPECIAL_LEGACY_ROLES: readonly BusinessRoleDefinition[] = [
     scope: "BRANCH",
     category: "LEGACY",
     selectable: false,
-    description: "Struktur entitas rekanan / kontraktor eksternal (NONAKTIF — tanpa hak akses login maupun operasional langsung di aplikasi).",
+    description: "Struktur entitas rekanan / kontraktor eksternal (NONAKTIF: tanpa hak akses login maupun operasional langsung di aplikasi).",
   },
   {
     key: "sparta_maintenance",

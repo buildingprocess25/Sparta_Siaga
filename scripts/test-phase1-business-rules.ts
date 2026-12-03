@@ -437,7 +437,7 @@ async function runPhase1Tests() {
     assert.strictEqual(canCloseReport(besBandung, closeReadyReport), false, "BES CANNOT close");
     assert.strictEqual(canCloseReport(hoUser, closeReadyReport), false, "HO CANNOT close (read-only)");
     assert.strictEqual(canCloseReport(bmJakarta, closeReadyReport), false, "Jakarta BnM CANNOT close Bandung case");
-    assert.strictEqual(canCloseReport(sysAdmin, closeReadyReport), true, "SysAdmin has operational override");
+    assert.strictEqual(canCloseReport(sysAdmin, closeReadyReport), false, "SysAdmin cannot bypass operational Case Close");
   });
 
   console.log("\n--- SECTION 5: SQL Access Policies for HO & Branch ---");

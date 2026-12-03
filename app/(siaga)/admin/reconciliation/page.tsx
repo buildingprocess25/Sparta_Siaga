@@ -50,7 +50,7 @@ export default function ReconciliationPage() {
     : items.length === 0 ? <div className="sparta-empty"><Check /><strong>Semua kasus sudah ditinjau</strong><span>Tidak ada rekonsiliasi yang menunggu keputusan.</span></div>
     : <div className="sparta-table-wrap"><table className="sparta-table"><thead><tr><th>Laporan</th><th>Kandidat event</th><th>Alasan</th><th>Tindakan</th></tr></thead><tbody>{items.map((item) => <tr key={item.id}>
       <td><strong>{item.current_location_name || item.incident_id}</strong><small>{item.incident_id}<br />Saat ini: {item.current_canonical_event_id || "Belum terhubung"}</small></td>
-      <td><strong>{item.candidate_canonical_event_id || "Kandidat tidak lengkap"}</strong><small>{item.event_location || "Lokasi event tidak tersedia"}<br />M {item.magnitude || "—"} · {item.candidate_location_kind} {item.candidate_location_id}</small></td>
+      <td><strong>{item.candidate_canonical_event_id || "Kandidat tidak lengkap"}</strong><small>{item.event_location || "Lokasi event tidak tersedia"}<br />M {item.magnitude || "-"} · {item.candidate_location_kind} {item.candidate_location_id}</small></td>
       <td><span className="sparta-badge warning">{item.reason}</span></td>
       <td><div className="flex gap-2"><button className="sparta-button primary" disabled={working === item.id || !item.candidate_canonical_event_id} onClick={() => decide(item, "LINK")}><Link2 />Tautkan</button><button className="sparta-button" disabled={working === item.id} onClick={() => decide(item, "DISMISS")}><SearchX />Abaikan</button></div></td>
     </tr>)}</tbody></table></div>}

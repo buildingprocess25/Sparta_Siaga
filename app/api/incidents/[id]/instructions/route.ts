@@ -17,16 +17,15 @@
 import { NextResponse } from "next/server";
 import { dbGetIncidentById, dbCreateInstruction, dbGetInstructionsByReport } from "@/lib/incident-db";
 import { canCreateManagementInstructionAsync } from "@/lib/permission-service";
-import { ManagementInstruction, SpartaRole } from "@/types/incident";
+import { canAccessReportAsync } from "@/lib/report-access-policy";
+import { ManagementInstruction } from "@/types/incident";
 import { getSessionUser } from "@/lib/auth";
-import { samePortalBranch } from "@/lib/sparta-master-sync";
-import { effectiveBranchValue } from "@/lib/sparta-rollout";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(_: Request, { params }: RouteContext) {
+export async function GET(request: Request, { params }: RouteContext) {
   try {
-    const sessionUser = await getSessionUser();
+    const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -38,12 +37,9 @@ export async function GET(_: Request, { params }: RouteContext) {
       return NextResponse.json({ error: "Laporan tidak ditemukan" }, { status: 404 });
     }
 
-    // Role-based visibility: System Admin and HO scope can view instructions for any branch
-    const canViewAll = sessionUser.systemRole === "ADMIN" || sessionUser.scope === "HO";
-    if (!canViewAll) {
-      if (!await samePortalBranch(effectiveBranchValue(report), effectiveBranchValue(sessionUser))) {
-        return NextResponse.json({ error: "Unauthorized: Cabang tidak berhak mengakses laporan ini" }, { status: 403 });
-      }
+    // Role-based visibility (respects HO unconfirmed manual report boundary and branch isolation)
+    if (!await canAccessReportAsync(sessionUser, report)) {
+      return NextResponse.json({ error: "Unauthorized: Anda tidak berhak mengakses instruksi laporan ini" }, { status: 403 });
     }
 
     const instructions = await dbGetInstructionsByReport(id);
@@ -63,7 +59,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       return NextResponse.json({ error: "Laporan tidak ditemukan" }, { status: 404 });
     }
 
-    const sessionUser = await getSessionUser();
+    const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
       return NextResponse.json(
         { error: "Unauthorized: Server identity missing or invalid" },

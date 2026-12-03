@@ -3,7 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { dbGetIncidentById } from "@/lib/incident-db";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
 import { EstimationIntegrationService } from "@/lib/estimation-service";
-import { checkUserPermission } from "@/lib/permission-service";
+import { checkUserPermission, getExpectedSpecialistRole } from "@/lib/permission-service";
 import {
   resolveWorkReadinessCategory,
   evaluateWorkReadiness,
@@ -60,6 +60,18 @@ export async function GET(request: Request, { params }: RouteContext) {
       permission: "WORK_READINESS_UPDATE",
       report: incident,
     });
+    const expectedRole = getExpectedSpecialistRole(incident);
+    const actorRole = (sessionUser.role || "").toLowerCase();
+    const canUpdate =
+      permCheck.authorized &&
+      sessionUser.systemRole !== "ADMIN" &&
+      sessionUser.scope !== "HO" &&
+      actorRole === expectedRole;
+    const updateReason = !permCheck.authorized
+      ? permCheck.reason || ""
+      : actorRole !== expectedRole
+      ? `Kesiapan kerja lokasi ini hanya dapat diperbarui oleh ${expectedRole.toUpperCase()} cabang terkait.`
+      : "";
 
     return NextResponse.json({
       data: {
@@ -74,8 +86,8 @@ export async function GET(request: Request, { params }: RouteContext) {
         missingRequirements: evaluation.missingRequirements,
         details: evaluation.details,
         requirements: WORK_READINESS_REQUIREMENTS[category] || [],
-        canUpdate: permCheck.authorized,
-        updateReason: permCheck.reason || "",
+        canUpdate,
+        updateReason,
         readinessData: route.readinessData,
       },
     });
@@ -119,6 +131,20 @@ export async function POST(request: Request, { params }: RouteContext) {
       );
     }
 
+    if (sessionUser.scope === "HO") {
+      return NextResponse.json(
+        { error: "Forbidden: Pengguna HO hanya memiliki hak akses baca (read-only).", code: "HO_READ_ONLY" },
+        { status: 403 }
+      );
+    }
+
+    if (sessionUser.systemRole === "ADMIN") {
+      return NextResponse.json(
+        { error: "Forbidden: System Administrator tidak berwenang melakukan aksi operasional kesiapan kerja (Zero Operational Bypass).", code: "ADMIN_OPERATIONAL_BYPASS_BLOCKED" },
+        { status: 403 }
+      );
+    }
+
     // 1. Authorize: Enforce WORK_READINESS_UPDATE, branch scope, dan ZERO System Admin bypass
     const permCheck = await checkUserPermission({
       user: sessionUser,
@@ -131,6 +157,18 @@ export async function POST(request: Request, { params }: RouteContext) {
         {
           error: permCheck.reason || "Anda tidak memiliki izin untuk memperbarui persyaratan kesiapan kerja.",
           code: "FORBIDDEN",
+        },
+        { status: 403 }
+      );
+    }
+
+    const expectedRole = getExpectedSpecialistRole(incident);
+    const actorRole = (sessionUser.role || "").toLowerCase();
+    if (actorRole !== expectedRole) {
+      return NextResponse.json(
+        {
+          error: `Pembaruan kesiapan kerja untuk fasilitas ini hanya dapat dilakukan oleh spesialis ${expectedRole.toUpperCase()} cabang terkait.`,
+          code: "FACILITY_ROLE_MISMATCH",
         },
         { status: 403 }
       );

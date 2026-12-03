@@ -53,11 +53,19 @@ export function checkClientPermission(params: ClientPermissionCheckParams): Clie
   };
 
   // 1. SYSTEM ADMIN CLASSIFICATION
-  // Admin SPARTA SIAGA is the super administrator with full application access across all branches.
+  // Admin SPARTA SIAGA is the super administrator for application administration.
+  // Zero Operational Bypass: System Admin cannot perform operational branch actions.
   if (identity.systemRole === "ADMIN") {
+    if (isOperationalPermission(permission) && permission !== "MANAGEMENT_INSTRUCTION_CREATE") {
+      return {
+        authorized: false,
+        reason: "System Administrator tidak berwenang melakukan aksi operasional lapangan.",
+        scopeReason: "Zero Operational Bypass (Administratif)",
+      };
+    }
     return {
       authorized: true,
-      reason: "Admin SPARTA SIAGA memiliki akses penuh aplikasi.",
+      reason: "Admin SPARTA SIAGA memiliki akses administratif aplikasi.",
       scopeReason: "Super Administrator Nasional",
     };
   }
@@ -184,7 +192,13 @@ export function checkClientPermission(params: ClientPermissionCheckParams): Clie
 
   // Management instruction
   if (permission === "MANAGEMENT_INSTRUCTION_CREATE") {
-    if (identity.scope === "HO" && (identity.businessRole === "gm_ho" || identity.businessRole === "sm_ho")) {
+    if (
+      identity.scope === "HO" &&
+      (identity.businessRole === "admin" ||
+        identity.businessRole === "ho_admin" ||
+        identity.businessRole === "gm_ho" ||
+        identity.businessRole === "sm_ho")
+    ) {
       return {
         authorized: true,
         reason: "Izin membuat instruksi manajemen aktif.",
@@ -193,7 +207,7 @@ export function checkClientPermission(params: ClientPermissionCheckParams): Clie
     }
     return {
       authorized: false,
-      reason: "Instruksi manajemen hanya dapat dibuat oleh GM/SM Head Office.",
+      reason: "Instruksi manajemen hanya dapat dibuat oleh Pengguna Head Office (Admin/GM/SM HO).",
       scopeReason: "Laporan ini berada di luar cakupan akses Anda.",
       isScopeViolation: true,
     };

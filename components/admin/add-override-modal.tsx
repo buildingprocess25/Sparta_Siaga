@@ -182,7 +182,7 @@ export function AddOverrideModal({
 
   const handleSelectBranch = (loc: any) => {
     const code = loc.code || loc.cabang;
-    const label = `${code} — ${loc.name || `Cabang ${code}`}`;
+    const label = `${code} · ${loc.name || `Cabang ${code}`}`;
     setBranchCode(code);
     setBranchDisplay(label);
     setBranchQuery(label);

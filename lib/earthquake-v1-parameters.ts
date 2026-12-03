@@ -30,7 +30,7 @@ export interface V1CoverageResult {
  * - >50 km
  */
 export function getV1DepthGroup(depthKm: number): string {
-  if (!Number.isFinite(depthKm) || depthKm < 0) return "0–10 km";
+  if (typeof depthKm !== "number" || !Number.isFinite(depthKm) || depthKm < 0) return "Kedalaman tidak diketahui";
   if (depthKm <= 10) return "0–10 km";
   if (depthKm <= 20) return ">10–20 km";
   if (depthKm <= 30) return ">20–30 km";
@@ -54,7 +54,8 @@ export function getV1DepthGroup(depthKm: number): string {
  */
 export function getV1Coverage(magnitude: number, depthKm: number): V1CoverageResult {
   const safeMag = Number.isFinite(magnitude) ? magnitude : 0;
-  const safeDepth = Number.isFinite(depthKm) && depthKm >= 0 ? depthKm : 10;
+  const depthKnown = typeof depthKm === "number" && Number.isFinite(depthKm) && depthKm >= 0;
+  const safeDepth = depthKnown ? depthKm : Number.NaN;
   const depthGroup = getV1DepthGroup(safeDepth);
 
   if (safeMag < 4.0) {

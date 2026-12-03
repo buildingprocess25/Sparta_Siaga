@@ -170,7 +170,7 @@ export function ActiveIncidentsTable({
   };
 
   const formatIndonesianDate = (dateStr?: string | null): string => {
-    if (!dateStr) return "—";
+    if (!dateStr) return "-";
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
     return d.toLocaleDateString("id-ID", {

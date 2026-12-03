@@ -394,7 +394,7 @@ export default function LoginPage() {
   if (testEnvironment && !isDevMode) return (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
       <form onSubmit={handleGate} className="w-full max-w-md bg-white rounded-2xl shadow-lg p-6 space-y-4">
-        <h1 className="text-xl font-bold text-slate-900">SPARTA SIAGA — Gate Access</h1>
+        <h1 className="text-xl font-bold text-slate-900">SPARTA SIAGA: Gate Access</h1>
         <p className="text-sm text-slate-600">
           {isReadOnlyMode
             ? "Mode Development Read-Only (data aktual Production, khusus akses lokal berwenang)."

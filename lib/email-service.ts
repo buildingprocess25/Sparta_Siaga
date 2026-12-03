@@ -310,7 +310,7 @@ export async function sendAdminTestEmail(
     };
   }
 
-  const subject = `[SPARTA SIAGA] Uji Coba Pengiriman Email — ${new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`;
+  const subject = `[SPARTA SIAGA] Uji Coba Pengiriman Email, ${new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`;
   const html = `
 <!DOCTYPE html>
 <html>
@@ -331,7 +331,7 @@ export async function sendAdminTestEmail(
       <div>Status: <strong>BERHASIL TERKIRIM DARI PROVIDER</strong></div>
     </div>
     <p style="font-size: 12px; color: #64748b; margin: 0;">
-      Sistem Siaga Bencana — PT Sumber Alfaria Trijaya Tbk.
+      Sistem Siaga Bencana · PT Sumber Alfaria Trijaya Tbk.
     </p>
   </div>
 </body>

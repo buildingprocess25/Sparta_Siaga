@@ -245,7 +245,7 @@ export function UserOverrideTab() {
           >
             {filteredUsers.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.name} ({u.nik || "---"}) — {getBusinessRoleLabel(u.businessRole)}
+                {u.name} ({u.nik || "---"}) · {getBusinessRoleLabel(u.businessRole)}
               </option>
             ))}
           </select>

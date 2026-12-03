@@ -5,10 +5,46 @@ import {
   dbDeleteIncident,
 } from "@/lib/incident-db";
 import { getSessionUser } from "@/lib/auth";
-import { checkMutationAuthorization } from "@/lib/permission-service";
+import { checkUserPermission, getExpectedSpecialistRole } from "@/lib/permission-service";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
+import { samePortalBranch } from "@/lib/sparta-master-sync";
+import { effectiveBranchValue } from "@/lib/sparta-rollout";
+import { IncidentRecord } from "@/types/incident";
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+const PROTECTED_WORKFLOW_FIELDS = [
+  "status",
+  "progress",
+  "verification",
+  "closedAt",
+  "closed_at",
+  "reportOrigin",
+  "branch",
+  "branchCode",
+  "tkpType",
+  "storeId",
+  "locationKind",
+  "locationId",
+  "primaryPicUserId",
+  "externalWorkId",
+  "externalSystem",
+  "externalWorkStatus",
+  "externalSyncedAt",
+  "fieldPhotos",
+  "completionApprovalStatus",
+  "affectedStores",
+  "timeline",
+] as const;
+
+const TERMINAL_INCIDENT_STATUSES = [
+  "closed",
+  "resolved",
+  "archived",
+  "confirmed_safe",
+  "rejected_invalid",
+  "expired_unhandled",
+] as const;
 
 export async function GET(request: Request, { params }: RouteContext) {
   try {
@@ -43,84 +79,145 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (sessionUser.scope === "HO" && sessionUser.systemRole !== "ADMIN") {
+    if (sessionUser.scope === "HO") {
       return NextResponse.json(
-        { error: "Forbidden: Akun Head Office hanya memiliki hak akses baca (read-only)." },
+        { error: "Forbidden: Akun Head Office hanya memiliki hak akses baca (read-only).", code: "HO_READ_ONLY" },
         { status: 403 }
       );
     }
-    
+
+    if (sessionUser.systemRole === "ADMIN") {
+      return NextResponse.json(
+        {
+          error: "Forbidden: System Administrator tidak berwenang melakukan mutasi operasional laporan (Zero Operational Bypass).",
+          code: "ADMIN_OPERATIONAL_BYPASS_BLOCKED",
+        },
+        { status: 403 }
+      );
+    }
+
     const { id } = await params;
     const incident = await dbGetIncidentById(id);
     if (!incident) {
       return NextResponse.json({ error: "Laporan tidak ditemukan" }, { status: 404 });
     }
 
-    const patch = await request.json();
-
-    // Protect evidence already accepted by the dedicated inspection endpoint.
-    // Older frontend callbacks may PATCH a partial verification object lacking
-    // photos/evidenceDetails; never erase authenticated inspection evidence.
-    if (patch.verification && typeof patch.verification === "object" && !Array.isArray(patch.verification)) {
-      const existing = incident.verification;
-      if (existing) {
-        const incoming = patch.verification as Record<string, unknown>;
-        patch.verification = {
-          ...existing,
-          ...incoming,
-          photos: Array.isArray(incoming.photos) && incoming.photos.length
-            ? incoming.photos
-            : existing.photos ?? [],
-          evidenceDetails: Array.isArray(incoming.evidenceDetails) && incoming.evidenceDetails.length
-            ? incoming.evidenceDetails
-            : existing.evidenceDetails ?? [],
-          inspectionMethod: incoming.inspectionMethod ?? existing.inspectionMethod,
-          officerSource: incoming.officerSource ?? existing.officerSource,
-          revisions: incoming.revisions ?? existing.revisions,
-          bmApproval: incoming.bmApproval ?? existing.bmApproval,
-        };
-      }
-    }
-    if (incident.fieldPhotos?.length &&
-        (!Array.isArray(patch.fieldPhotos) || patch.fieldPhotos.length === 0)) {
-      delete patch.fieldPhotos;
+    const patch = (await request.json()) as Record<string, unknown>;
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      return NextResponse.json(
+        { error: "Format payload tidak valid.", code: "INVALID_PAYLOAD" },
+        { status: 400 }
+      );
     }
 
-    // Handling Target Penyelesaian (completedAt) update for BMS/BES
-    if (patch.targetCompletionDate !== undefined) {
-      const userRoleStr = (sessionUser.role || "").toLowerCase();
-      const isTechnicalOfficer = sessionUser.systemRole === "ADMIN" || ["bms", "bes"].includes(userRoleStr) || incident.primaryPicUserId === sessionUser.id;
-      if (!isTechnicalOfficer) {
+    const blockedFields = PROTECTED_WORKFLOW_FIELDS.filter((field) => patch[field] !== undefined);
+    if (blockedFields.length > 0) {
+      return NextResponse.json(
+        {
+          error: "Mutasi field status/progres/verifikasi melalui PATCH tidak diizinkan. Gunakan endpoint workflow resmi.",
+          code: "PROTECTED_WORKFLOW_FIELD_MUTATION",
+          blockedFields,
+        },
+        { status: 403 }
+      );
+    }
+
+    if (patch.targetCompletionDate === undefined) {
+      return NextResponse.json(
+        {
+          error: "Tidak ada field yang diizinkan untuk diperbarui melalui PATCH.",
+          code: "NO_ALLOWED_PATCH_FIELDS",
+        },
+        { status: 400 }
+      );
+    }
+
+    if ((TERMINAL_INCIDENT_STATUSES as readonly string[]).includes(incident.status)) {
+      return NextResponse.json(
+        {
+          error: `Laporan dengan status '${incident.status}' tidak dapat diubah lagi.`,
+          code: "TERMINAL_REPORT_STATUS",
+        },
+        { status: 422 }
+      );
+    }
+
+    if (!await samePortalBranch(effectiveBranchValue(sessionUser), effectiveBranchValue(incident))) {
+      return NextResponse.json(
+        {
+          error: `Aksi hanya berlaku untuk cabang sendiri (${sessionUser.branch || "N/A"}), bukan ${incident.branch}.`,
+          code: "BRANCH_SCOPE_VIOLATION",
+        },
+        { status: 403 }
+      );
+    }
+
+    const expectedRole = getExpectedSpecialistRole(incident);
+    const userRoleStr = (sessionUser.role || "").toLowerCase();
+    const isTechnicalOfficer =
+      userRoleStr === expectedRole || incident.primaryPicUserId === sessionUser.id;
+    if (!isTechnicalOfficer) {
+      return NextResponse.json(
+        {
+          error: `Forbidden: Pengisian target selesai hanya dapat dilakukan oleh spesialis ${expectedRole.toUpperCase()} atau PIC resmi laporan ini.`,
+          code: "ROLE_LOCATION_MISMATCH",
+        },
+        { status: 403 }
+      );
+    }
+
+    const permCheck = await checkUserPermission({
+      user: sessionUser,
+      permission: "REPORT_UPDATE_PROGRESS",
+      report: incident,
+    });
+    if (!permCheck.authorized) {
+      return NextResponse.json(
+        { error: permCheck.reason || "Unauthorized", code: "FORBIDDEN" },
+        { status: 403 }
+      );
+    }
+
+    let completedAtIso: string | undefined;
+    if (patch.targetCompletionDate) {
+      const parsedDate = new Date(String(patch.targetCompletionDate));
+      if (isNaN(parsedDate.getTime())) {
         return NextResponse.json(
-          { error: "Forbidden: Pengisian target selesai hanya dapat dilakukan oleh petugas teknis (BMS/BES) atau Admin." },
-          { status: 403 }
+          { error: "Format targetCompletionDate tidak valid.", code: "INVALID_DATE" },
+          { status: 400 }
         );
       }
-      const existingTicket = incident.maintenanceTicket || { ticketId: `TCK-${id}` };
-      const updatedTicket = {
-        ...existingTicket,
-        completedAt: patch.targetCompletionDate ? new Date(patch.targetCompletionDate).toISOString() : undefined,
-      };
-      patch.maintenanceTicket = updatedTicket;
-      delete patch.targetCompletionDate;
+      completedAtIso = parsedDate.toISOString();
+    }
 
-      // Sync to report_estimation_routes if exists
-      try {
-        const { getDbPool } = await import("@/lib/db");
-        await getDbPool().query(
-          "UPDATE report_estimation_routes SET completed_at = $1 WHERE report_id = $2",
-          [updatedTicket.completedAt || null, id]
-        );
-      } catch (e) {
-        console.warn("[PATCH /api/incidents/:id] Sync estimation completed_at warning:", e);
-      }
+    const existingTicket = incident.maintenanceTicket || { ticketId: `TCK-${id}` };
+    const updatedTicket = {
+      ...existingTicket,
+      completedAt: completedAtIso,
+    };
 
-      // Record in audit timeline
-      const nowWib = new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB";
-      const targetLabel = updatedTicket.completedAt
-        ? new Date(updatedTicket.completedAt).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })
-        : "Belum Ditentukan";
-      patch.timeline = [
+    try {
+      const { getDbPool } = await import("@/lib/db");
+      await getDbPool().query(
+        "UPDATE report_estimation_routes SET completed_at = $1 WHERE report_id = $2",
+        [updatedTicket.completedAt || null, id]
+      );
+    } catch (e) {
+      console.warn("[PATCH /api/incidents/:id] Sync estimation completed_at warning:", e);
+    }
+
+    const nowWib = new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB";
+    const targetLabel = updatedTicket.completedAt
+      ? new Date(updatedTicket.completedAt).toLocaleDateString("id-ID", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })
+      : "Belum Ditentukan";
+
+    const safeUpdate: Partial<IncidentRecord> = {
+      maintenanceTicket: updatedTicket,
+      timeline: [
         ...(incident.timeline || []),
         {
           stage: "Target Selesai",
@@ -128,39 +225,10 @@ export async function PATCH(request: Request, { params }: RouteContext) {
           timestamp: nowWib,
           actor: sessionUser.name,
         },
-      ];
-    }
+      ],
+    };
 
-    const isConfirmation = Boolean(
-      patch.verification && (!incident.verification || incident.status === "pending_confirmation" || incident.status === "verifying")
-    );
-    const isWorkClose = patch.status === "resolved" && (!isConfirmation || patch.verification?.isDamaged === true);
-    const action = isConfirmation ? "confirm" : isWorkClose ? "close" : "act";
-
-    const authResult = await checkMutationAuthorization(action, sessionUser, incident);
-    if (!authResult.authorized) {
-      return NextResponse.json({ error: authResult.reason }, { status: 403 });
-    }
-
-    if (isWorkClose) {
-      const { ProgressService } = await import("@/lib/progress-service");
-      const latest = await ProgressService.getLatestProgress(id);
-      if (latest.latestPercentage < 100) {
-        return NextResponse.json(
-          { error: `Laporan hanya dapat diselesaikan jika progress pekerjaan telah mencapai 100% (saat ini ${latest.latestPercentage}%).` },
-          { status: 400 }
-        );
-      }
-      const hasFinal = await ProgressService.hasFinalOrHandoverEvidence(id);
-      if (!hasFinal) {
-        return NextResponse.json(
-          { error: "Penutupan laporan wajib menyertakan foto bukti akhir pekerjaan (FINAL atau HANDOVER)." },
-          { status: 400 }
-        );
-      }
-    }
-
-    const updated = await dbUpdateIncident(id, patch);
+    const updated = await dbUpdateIncident(id, safeUpdate);
     return NextResponse.json({ data: updated });
   } catch (err) {
     console.error("[PATCH /api/incidents/:id]", err);
@@ -168,9 +236,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   }
 }
 
-export async function DELETE(_: Request, { params }: RouteContext) {
+export async function DELETE(request: Request, { params }: RouteContext) {
   try {
-    const sessionUser = await getSessionUser();
+    const sessionUser = await getSessionUser(request);
     if (!sessionUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

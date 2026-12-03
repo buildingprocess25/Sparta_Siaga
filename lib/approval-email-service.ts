@@ -120,8 +120,8 @@ export function generateHoApprovalEmailHtml(
   const isAffected = event.decision === "approved";
   const statusBadgeBg = isAffected ? "#dc2626" : "#16a34a";
   const statusText = isAffected
-    ? "TERDAMPAK — Siap Tindak Lanjut SPARTA Maintenance"
-    : "AMAN — Operasional Normal Terkonfirmasi";
+    ? "TERDAMPAK: Siap Tindak Lanjut SPARTA Maintenance"
+    : "AMAN: Operasional Normal Terkonfirmasi";
 
   const disasterLabel = formatDisasterTypeLabel(event.disasterType);
 
@@ -138,7 +138,7 @@ export function generateHoApprovalEmailHtml(
     <!-- Top Brand Header -->
     <div style="background-color: #1D5AA6; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between;">
       <div style="color: #ffffff; font-size: 16px; font-weight: 800; letter-spacing: 0.5px;">
-        SPARTA SIAGA — HEAD OFFICE ALERT
+        SPARTA SIAGA · HEAD OFFICE ALERT
       </div>
       <div style="background-color: rgba(255,255,255,0.2); color: #ffffff; padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 600;">
         Pusat Komando HO
@@ -214,7 +214,7 @@ export function generateHoApprovalEmailHtml(
 
       <p style="font-size: 11px; color: #64748b; margin: 0; text-align: center; line-height: 1.4;">
         Email ini dikirim secara otomatis oleh SPARTA Siaga.<br>
-        PT Sumber Alfaria Trijaya Tbk. — Sistem Siaga Bencana Nasional
+        PT Sumber Alfaria Trijaya Tbk. · Sistem Siaga Bencana Nasional
       </p>
 
     </div>
@@ -245,7 +245,7 @@ ${event.decisionNotes ? `Catatan BnM:    ${event.decisionNotes}\n` : ""}
 Pemberitahuan otomatis ini diterbitkan setelah konfirmasi resmi dari BnM Manajer.
 Akun Head Office memiliki hak akses pemantauan (Read-Only) secara nasional.
 ================================================================================
-Sistem Siaga Bencana — PT Sumber Alfaria Trijaya Tbk.`;
+Sistem Siaga Bencana · PT Sumber Alfaria Trijaya Tbk.`;
 }
 
 /**

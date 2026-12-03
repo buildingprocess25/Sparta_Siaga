@@ -12,7 +12,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     const sessionUser = await getSessionUser();
     if (!sessionUser) {
       return NextResponse.json(
-        { error: "Unauthorized — Sesi login diperlukan untuk mengakses berkas bukti.", code: "UNAUTHORIZED" },
+        { error: "Unauthorized: Sesi login diperlukan untuk mengakses berkas bukti.", code: "UNAUTHORIZED" },
         { status: 401 }
       );
     }

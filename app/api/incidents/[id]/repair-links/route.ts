@@ -2,30 +2,28 @@ import { NextResponse } from "next/server";
 
 import { getSessionUser } from "@/lib/auth";
 import { getDbPool } from "@/lib/db";
+import { dbGetIncidentById } from "@/lib/incident-db";
+import { canAccessReportAsync } from "@/lib/report-access-policy";
+import { getExpectedSpecialistRole } from "@/lib/permission-service";
 import { branchSqlKey, branchSqlParameter, effectiveBranchValue } from "@/lib/sparta-rollout";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await context.params;
-  const values: unknown[] = [id];
-  let scope = "";
-  if (user.systemRole !== "ADMIN" && user.scope !== "HO") {
-    const actorBranch = effectiveBranchValue(user);
-    if (!actorBranch) {
-      scope = " AND FALSE";
-    } else {
-      values.push(actorBranch);
-      scope = ` AND ${branchSqlKey("i.branch")} = ${branchSqlParameter(`$${values.length}`)}`;
-    }
+  const incident = await dbGetIncidentById(id);
+  if (!incident) {
+    return NextResponse.json({ error: "Laporan tidak ditemukan" }, { status: 404 });
+  }
+  if (!await canAccessReportAsync(user, incident)) {
+    return NextResponse.json({ error: "Anda tidak memiliki izin melihat tautan pekerjaan laporan ini." }, { status: 403 });
   }
   const { rows } = await getDbPool().query(
     `SELECT l.repair_reference_id, l.verified_by, l.verification_notes, l.created_at
        FROM incident_repair_links l
-       JOIN incidents i ON i.id = l.incident_id
-      WHERE l.incident_id = $1${scope}
+      WHERE l.incident_id = $1
       ORDER BY l.created_at`,
-    values
+    [id]
   );
   return NextResponse.json({ data: rows });
 }
@@ -33,27 +31,42 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (user.scope === "HO" && user.systemRole !== "ADMIN") {
+  if (user.scope === "HO") {
     return NextResponse.json({ error: "HO hanya memiliki akses baca" }, { status: 403 });
   }
-  if (user.systemRole !== "ADMIN" && !["bes", "bm"].includes(user.role || "")) {
+  if (user.systemRole === "ADMIN") {
+    return NextResponse.json(
+      { error: "System Administrator tidak berwenang menautkan pekerjaan operasional.", code: "ADMIN_OPERATIONAL_BYPASS_BLOCKED" },
+      { status: 403 }
+    );
+  }
+  const userRole = (user.role || "").toLowerCase();
+  if (!["bms", "bes", "bbs", "bm"].includes(userRole)) {
     return NextResponse.json({ error: "Role tidak berwenang menautkan pekerjaan" }, { status: 403 });
   }
   const { id } = await context.params;
+  const incident = await dbGetIncidentById(id);
+  if (!incident) {
+    return NextResponse.json({ error: "Laporan tidak ditemukan" }, { status: 404 });
+  }
+  if (userRole !== "bm" && userRole !== getExpectedSpecialistRole(incident)) {
+    return NextResponse.json(
+      { error: `Hanya spesialis ${getExpectedSpecialistRole(incident).toUpperCase()} atau BnM Manajer yang berwenang menautkan pekerjaan fasilitas ini.` },
+      { status: 403 }
+    );
+  }
   const body = await request.json();
   if (!body.repairReferenceId) {
     return NextResponse.json({ error: "Referensi pekerjaan wajib diisi" }, { status: 400 });
   }
   const values: unknown[] = [id, body.repairReferenceId, user.id, body.notes || null];
+  const actorBranch = effectiveBranchValue(user);
   let scope = "";
-  if (user.systemRole !== "ADMIN") {
-    const actorBranch = effectiveBranchValue(user);
-    if (!actorBranch) {
-      scope = " AND FALSE";
-    } else {
-      values.push(actorBranch);
-      scope = ` AND ${branchSqlKey("branch")} = ${branchSqlParameter(`$${values.length}`)}`;
-    }
+  if (!actorBranch) {
+    scope = " AND FALSE";
+  } else {
+    values.push(actorBranch);
+    scope = ` AND ${branchSqlKey("branch")} = ${branchSqlParameter(`$${values.length}`)}`;
   }
   const client = await getDbPool().connect();
   try {
@@ -81,24 +94,39 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (user.scope === "HO" && user.systemRole !== "ADMIN") return NextResponse.json({ error: "HO hanya memiliki akses baca" }, { status: 403 });
-  if (user.systemRole !== "ADMIN" && !["bes", "bm"].includes(user.role || "")) return NextResponse.json({ error: "Role tidak berwenang melepas tautan" }, { status: 403 });
+  if (user.scope === "HO") return NextResponse.json({ error: "HO hanya memiliki akses baca" }, { status: 403 });
+  if (user.systemRole === "ADMIN") {
+    return NextResponse.json(
+      { error: "System Administrator tidak berwenang melepas tautan pekerjaan operasional.", code: "ADMIN_OPERATIONAL_BYPASS_BLOCKED" },
+      { status: 403 }
+    );
+  }
+  const userRole = (user.role || "").toLowerCase();
+  if (!["bms", "bes", "bbs", "bm"].includes(userRole)) return NextResponse.json({ error: "Role tidak berwenang melepas tautan" }, { status: 403 });
   const { id } = await context.params;
+  const incident = await dbGetIncidentById(id);
+  if (!incident) {
+    return NextResponse.json({ error: "Laporan tidak ditemukan" }, { status: 404 });
+  }
+  if (userRole !== "bm" && userRole !== getExpectedSpecialistRole(incident)) {
+    return NextResponse.json(
+      { error: `Hanya spesialis ${getExpectedSpecialistRole(incident).toUpperCase()} atau BnM Manajer yang berwenang melepas tautan pekerjaan fasilitas ini.` },
+      { status: 403 }
+    );
+  }
   const body = await request.json();
   if (!body.repairReferenceId) return NextResponse.json({ error: "Referensi pekerjaan wajib diisi" }, { status: 400 });
   const client = await getDbPool().connect();
   try {
     await client.query("BEGIN");
     const values: unknown[] = [id, body.repairReferenceId];
+    const actorBranch = effectiveBranchValue(user);
     let scope = "";
-    if (user.systemRole !== "ADMIN") {
-      const actorBranch = effectiveBranchValue(user);
-      if (!actorBranch) {
-        scope = " AND FALSE";
-      } else {
-        values.push(actorBranch);
-        scope = ` AND ${branchSqlKey("i.branch")} = ${branchSqlParameter(`$${values.length}`)}`;
-      }
+    if (!actorBranch) {
+      scope = " AND FALSE";
+    } else {
+      values.push(actorBranch);
+      scope = ` AND ${branchSqlKey("i.branch")} = ${branchSqlParameter(`$${values.length}`)}`;
     }
     const removed = await client.query(
       `DELETE FROM incident_repair_links l USING incidents i

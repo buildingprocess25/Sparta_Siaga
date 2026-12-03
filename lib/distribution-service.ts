@@ -23,6 +23,10 @@ export interface DistributionRecord {
   errorMessage?: string;
 }
 
+// No WhatsApp provider is linked yet. The log names that fact instead of an invented number
+// (report_distributions.recipient is NOT NULL).
+export const WHATSAPP_NOT_CONFIGURED_RECIPIENT = "WhatsApp belum dikonfigurasi";
+
 /**
  * ReportDistributionService
  * Handles the distribution lifecycle of reports to external channels.
@@ -33,7 +37,6 @@ export class ReportDistributionService {
    */
   static async distributeReport(reportId: string, branch: string, data?: any) {
     const verifiedEmailRecipient = getBranchDutyOfficerEmail(branch);
-    const mockWaRecipient = `+628000000${branch.length}`;
 
     if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
       const dummyMsg = "Distribusi eksternal (Email & WhatsApp) dinonaktifkan pada Ekosistem Dummy.";
@@ -48,7 +51,7 @@ export class ReportDistributionService {
       await this.recordDelivery({
         reportId,
         channel: "whatsapp",
-        recipient: mockWaRecipient,
+        recipient: WHATSAPP_NOT_CONFIGURED_RECIPIENT,
         status: "suppressed_testing_mode",
         attemptedAt: new Date().toISOString(),
         errorMessage: dummyMsg,
@@ -57,7 +60,7 @@ export class ReportDistributionService {
     }
 
     // 1. Dispatch real email via email-service
-    const subject = `[SPARTA SIAGA] Distribusi Laporan Darurat ${reportId} — Cabang ${branch}`;
+    const subject = `[SPARTA SIAGA] Distribusi Laporan Darurat ${reportId}, Cabang ${branch}`;
     const emailResult = await sendEmergencyEmail({
       to: verifiedEmailRecipient,
       branch,
@@ -84,14 +87,14 @@ export class ReportDistributionService {
       errorMessage: emailResult.errorMessage,
     });
 
-    // 2. WhatsApp status (honestly queued_no_provider)
+    // 2. WhatsApp: no provider linked, so nothing is queued or sent.
     await this.recordDelivery({
       reportId,
       channel: "whatsapp",
-      recipient: mockWaRecipient,
-      status: "queued_no_provider",
+      recipient: WHATSAPP_NOT_CONFIGURED_RECIPIENT,
+      status: "not_configured",
       attemptedAt: new Date().toISOString(),
-      errorMessage: "WhatsApp Business API is not yet linked.",
+      errorMessage: "WhatsApp Business API belum terhubung; tidak ada pesan yang dikirim.",
     });
   }
 

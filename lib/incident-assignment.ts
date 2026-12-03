@@ -37,18 +37,20 @@ export async function assignIncidentPicForPersistedAction(
     return { assigned: false, currentPicUserId: null, reason: "BRANCH_MISMATCH" };
   }
 
-  // Check role eligibility: BMS for store/non-facility, BES for DC/facility
-  const isFacility = row.location_kind === "FACILITY" || row.tkp_type === "dc";
+  // Check role eligibility: BMS for store, BES for DC/facility, BBS for building
+  const tkp = (row.tkp_type || (row.location_kind === "FACILITY" ? "dc" : "toko")).toLowerCase();
+  const expectedRole = tkp === "dc" ? "bes" : tkp === "building" ? "bbs" : "bms";
   const userRole = (input.role || "").toLowerCase();
-  if (userRole === "bms" && isFacility) {
-    return { assigned: false, currentPicUserId: null, reason: "BMS_STORE_ONLY" };
-  }
-  if (userRole === "bes" && !isFacility) {
-    return { assigned: false, currentPicUserId: null, reason: "BES_FACILITY_ONLY" };
+  if (userRole && userRole !== expectedRole) {
+    return {
+      assigned: false,
+      currentPicUserId: null,
+      reason: `${userRole.toUpperCase()}_${tkp.toUpperCase()}_MISMATCH`,
+    };
   }
 
-  // Only assign if role is eligible (bms or bes, or if not specified/admin)
-  if (userRole && !["bms", "bes"].includes(userRole)) {
+  // Only assign if role is eligible (bms, bes, or bbs)
+  if (userRole && !["bms", "bes", "bbs"].includes(userRole)) {
     return { assigned: false, currentPicUserId: null, reason: "ROLE_NOT_ELIGIBLE" };
   }
 
@@ -104,14 +106,16 @@ export async function claimIncidentPic(input: {
 
     // Check role eligibility if not ADMIN
     if (input.systemRole !== "ADMIN" && input.role) {
-      const isFacility = row.location_kind === "FACILITY" || row.tkp_type === "dc";
-      if (input.role === "bms" && isFacility) {
+      const tkp = (row.tkp_type || (row.location_kind === "FACILITY" ? "dc" : "toko")).toLowerCase();
+      const expectedRole = tkp === "dc" ? "bes" : tkp === "building" ? "bbs" : "bms";
+      const actorRole = input.role.toLowerCase();
+      if (actorRole !== expectedRole) {
         await client.query("COMMIT");
-        return { claimed: false, currentPicUserId: row.primary_pic_user_id, error: "BMS_STORE_ONLY" };
-      }
-      if (input.role === "bes" && !isFacility) {
-        await client.query("COMMIT");
-        return { claimed: false, currentPicUserId: row.primary_pic_user_id, error: "BES_FACILITY_ONLY" };
+        return {
+          claimed: false,
+          currentPicUserId: row.primary_pic_user_id,
+          error: `${actorRole.toUpperCase()}_${tkp.toUpperCase()}_MISMATCH`,
+        };
       }
     }
 
@@ -183,14 +187,15 @@ export async function changeIncidentPic(input: {
       values.push(effectiveBranchValue(input));
       scope = ` AND ${branchSqlKey("branch")} = ${branchSqlParameter(`$${values.length}`)}`;
     }
-    const locked = await client.query<{ primary_pic_user_id: string | null; location_kind: string | null }>(
-      `SELECT primary_pic_user_id, location_kind FROM incidents WHERE id = $1${scope} FOR UPDATE`, values
+    const locked = await client.query<{ primary_pic_user_id: string | null; location_kind: string | null; tkp_type: string | null }>(
+      `SELECT primary_pic_user_id, location_kind, tkp_type FROM incidents WHERE id = $1${scope} FOR UPDATE`, values
     );
     if (!locked.rows[0]) throw new Error("INCIDENT_NOT_FOUND");
     const previous = locked.rows[0].primary_pic_user_id;
     if (!previous && !input.nextUserId) throw new Error("PIC_NOT_ASSIGNED");
     if (input.nextUserId) {
-      const requiredRole = locked.rows[0].location_kind === "FACILITY" ? "bes" : "bms";
+      const tkp = (locked.rows[0].tkp_type || (locked.rows[0].location_kind === "FACILITY" ? "dc" : "toko")).toLowerCase();
+      const requiredRole = tkp === "dc" ? "bes" : tkp === "building" ? "bbs" : "bms";
       const eligible = await client.query(
         `SELECT id FROM users WHERE id = $1 AND status = 'ACTIVE'
           AND ${branchSqlKey("branch")} = (SELECT ${branchSqlKey("branch")} FROM incidents WHERE id = $2)
@@ -226,7 +231,7 @@ export async function getIncidentPicDetails(incidentId: string, branch?: string 
   let scope = "";
   if (branch !== undefined) { values.push(branch); scope = ` AND ${branchSqlKey("i.branch")} = ${branchSqlParameter(`$${values.length}`)}`; }
   const incident = await getDbPool().query(
-    `SELECT i.id, i.branch, to_jsonb(i)->>'branch_code' AS branch_code, i.location_kind, i.primary_pic_user_id, u.name AS primary_pic_name
+    `SELECT i.id, i.branch, to_jsonb(i)->>'branch_code' AS branch_code, i.location_kind, i.tkp_type, i.primary_pic_user_id, u.name AS primary_pic_name
        FROM incidents i LEFT JOIN users u ON u.id = i.primary_pic_user_id
       WHERE i.id = $1${scope}`, values
   );
@@ -244,8 +249,12 @@ export async function getIncidentPicDetails(incidentId: string, branch?: string 
     getDbPool().query(
       `SELECT id, name, business_role FROM users
         WHERE ${branchSqlKey("branch")} = ${branchSqlParameter("$1")} AND status = 'ACTIVE'
-          AND business_role = CASE WHEN $2 = 'FACILITY' THEN 'bes' ELSE 'bms' END
-        ORDER BY name`, [effectiveBranchValue({ branch: incident.rows[0].branch, branchCode: incident.rows[0].branch_code }), incident.rows[0].location_kind]
+          AND business_role = CASE
+            WHEN $2 = 'dc' OR ($2 IS NULL AND $3 = 'FACILITY') THEN 'bes'
+            WHEN $2 = 'building' THEN 'bbs'
+            ELSE 'bms'
+          END
+        ORDER BY name`, [effectiveBranchValue({ branch: incident.rows[0].branch, branchCode: incident.rows[0].branch_code }), incident.rows[0].tkp_type ?? null, incident.rows[0].location_kind ?? null]
     ),
   ]);
   return { ...incident.rows[0], history: history.rows, eligibleUsers: eligible.rows };

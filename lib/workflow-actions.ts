@@ -57,7 +57,12 @@ export function deriveWorkflowActions(
   if (permissions.canUpdateProgress && ["in_maintenance", "in_construction", "revision_requested"].includes(status)) {
     actions.push({ id: "UPDATE_PROGRESS", label: "Perbarui Progres", surface: "progress" });
   }
-  if (permissions.canSubmitCompletion && completionStatus === "WAITING_PIC_SUBMISSION" && report.progress >= 100) {
+  if (
+    permissions.canSubmitCompletion &&
+    (!completionStatus || completionStatus === "WAITING_PIC_SUBMISSION" || completionStatus === "REVISION_REQUIRED") &&
+    report.progress >= 100 &&
+    !["closed", "resolved", "archived", "confirmed_safe", "rejected_invalid", "expired_unhandled"].includes(status)
+  ) {
     actions.push({ id: "SUBMIT_COMPLETION", label: "Ajukan Serah Terima", surface: "progress" });
   }
   if (permissions.canApproveCoordinator && completionStatus === "WAITING_COORDINATOR_APPROVAL") {

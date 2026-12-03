@@ -19,7 +19,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "SPARTA Siaga — Monitoring & Mitigasi Bencana Alfamart",
+  title: "SPARTA Siaga: Monitoring & Mitigasi Bencana Alfamart",
   description: "Pusat Intelijen Mitigasi Bencana & Pemantauan Operasional Cabang PT Sumber Alfaria Trijaya Tbk",
   appleWebApp: {
     capable: true,
