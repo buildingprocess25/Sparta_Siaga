@@ -49,6 +49,7 @@ import type { QuakeCardStatus } from "@/lib/earthquake-dashboard-status";
 import { BranchMapCard, type BranchCardMode } from "./branch-map-card";
 import { MapCardFrame, MapCardRow } from "./map-card-frame";
 import { shouldDrawV1Radius } from "@/lib/map/v1-radius";
+import { aggregateBranchRegions, branchRegionLabel } from "@/lib/map/branch-regions";
 
 interface MapInnerProps {
   stores: Store[];
@@ -61,6 +62,7 @@ interface MapInnerProps {
   onSelectStore: (store: Store) => void;
   branchAssessment?: BranchAssessmentInput;
   onMapCardOpen?: () => void;
+  onFocusBranch?: (cabang: string) => void;
   flyToTarget: { lat: number; lng: number; zoom?: number } | null;
   showRadar?: boolean;
   radarTileUrl?: string;
@@ -468,6 +470,7 @@ export default function MapInner({
   onSelectStore,
   branchAssessment,
   onMapCardOpen,
+  onFocusBranch,
   flyToTarget,
   showRadar = false,
   radarTileUrl,
@@ -488,6 +491,7 @@ export default function MapInner({
       ? [{ latitude: b.south, longitude: b.west }, { latitude: b.north, longitude: b.east }]
       : [{ latitude: branch.latitude, longitude: branch.longitude }];
     setClusterZoomTarget(getBranchFocusTarget(points, currentZoom));
+    onFocusBranch?.(branch.cabang);
   };
   const [mapBounds, setMapBounds] = useState<L.LatLngBounds | null>(null);
 
@@ -559,74 +563,25 @@ export default function MapInner({
   // Group all stores into branch aggregations for AHO Layer (Zoom <= 7)
   const ahoBranchAggregations = useMemo(() => {
     if (!isAhoLayer || !ahoCounts) return [];
+    const ticketsOf = (store: Store) => ahoCounts[(store.kode_toko || "").toUpperCase().trim()] || 0;
 
-    const map = new Map<
-      string,
-      {
-        cabang: string;
-        sumLat: number;
-        sumLng: number;
-        totalStores: number;
-        storesWithTickets: number;
-        totalTickets: number;
-        south: number;
-        west: number;
-        north: number;
-        east: number;
+    return aggregateBranchRegions(stores, (cabang, regionStores, region) => {
+      let storesWithTickets = 0;
+      let totalTickets = 0;
+      for (const store of regionStores) {
+        const ticketCount = ticketsOf(store);
+        if (ticketCount > 0) storesWithTickets += 1;
+        totalTickets += ticketCount;
       }
-    >();
-
-    for (const store of stores) {
-      const branchName = store.cabang || "Lainnya";
-      const code = (store.kode_toko || "").toUpperCase().trim();
-      const ticketCount = ahoCounts[code] || 0;
-      const hasTicket = ticketCount > 0;
-
-      const existing = map.get(branchName);
-      if (!existing) {
-        map.set(branchName, {
-          cabang: branchName,
-          sumLat: store.latitude,
-          sumLng: store.longitude,
-          totalStores: 1,
-          storesWithTickets: hasTicket ? 1 : 0,
-          totalTickets: ticketCount,
-          south: store.latitude,
-          west: store.longitude,
-          north: store.latitude,
-          east: store.longitude,
-        });
-      } else {
-        existing.sumLat += store.latitude;
-        existing.sumLng += store.longitude;
-        existing.totalStores += 1;
-        if (hasTicket) existing.storesWithTickets += 1;
-        existing.totalTickets += ticketCount;
-        existing.south = Math.min(existing.south, store.latitude);
-        existing.west = Math.min(existing.west, store.longitude);
-        existing.north = Math.max(existing.north, store.latitude);
-        existing.east = Math.max(existing.east, store.longitude);
-      }
-    }
-
-    const result: BranchAggregationData[] = [];
-    map.forEach((item) => {
-      if (item.totalStores > 0) {
-        const percentage = calculateAhoPercentage(item.totalStores, item.storesWithTickets);
-        result.push({
-          cabang: item.cabang,
-          latitude: item.sumLat / item.totalStores,
-          longitude: item.sumLng / item.totalStores,
-          totalStores: item.totalStores,
-          storesWithTickets: item.storesWithTickets,
-          totalTickets: item.totalTickets,
-          percentage,
-          bounds: { south: item.south, west: item.west, north: item.north, east: item.east },
-        });
-      }
+      return {
+        ...region,
+        cabang,
+        totalStores: regionStores.length,
+        storesWithTickets,
+        totalTickets,
+        percentage: calculateAhoPercentage(regionStores.length, storesWithTickets),
+      };
     });
-
-    return result;
   }, [stores, isAhoLayer, ahoCounts]);
 
   // Spatial Grid Clustering for AHO Layer at Zoom 8–12
@@ -712,80 +667,27 @@ export default function MapInner({
 
   // Group stores into branch aggregations for Zoom <= 7 (Titik Percabang)
   const branchAggregations = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        cabang: string;
-        sumLat: number;
-        sumLng: number;
-        count: number;
-        dangerCount: number;
-        warningCount: number;
-        south: number;
-        west: number;
-        north: number;
-        east: number;
+    return aggregateBranchRegions(stores, (cabang, regionStores, region) => {
+      let dangerCount = 0;
+      let warningCount = 0;
+      for (const store of regionStores) {
+        if (
+          store.visualStatus === "TERDAMPAK" ||
+          store.visualStatus === "DALAM_PENANGANAN" ||
+          store.status === "PRIORITY_MONITOR"
+        ) dangerCount += 1;
+        if (store.visualStatus === "PERLU_PERHATIAN" || store.status === "MONITOR") warningCount += 1;
       }
-    >();
-
-    for (const store of stores) {
-      const branchName = store.cabang || "Lainnya";
-      const existing = map.get(branchName);
-      const isDanger =
-        store.visualStatus === "TERDAMPAK" ||
-        store.visualStatus === "DALAM_PENANGANAN" ||
-        store.status === "PRIORITY_MONITOR";
-      const isWarning =
-        store.visualStatus === "PERLU_PERHATIAN" ||
-        store.status === "MONITOR";
-
-      if (!existing) {
-        map.set(branchName, {
-          cabang: branchName,
-          sumLat: store.latitude,
-          sumLng: store.longitude,
-          count: 1,
-          dangerCount: isDanger ? 1 : 0,
-          warningCount: isWarning ? 1 : 0,
-          south: store.latitude,
-          west: store.longitude,
-          north: store.latitude,
-          east: store.longitude,
-        });
-      } else {
-        existing.sumLat += store.latitude;
-        existing.sumLng += store.longitude;
-        existing.count += 1;
-        if (isDanger) existing.dangerCount += 1;
-        if (isWarning) existing.warningCount += 1;
-        existing.south = Math.min(existing.south, store.latitude);
-        existing.west = Math.min(existing.west, store.longitude);
-        existing.north = Math.max(existing.north, store.latitude);
-        existing.east = Math.max(existing.east, store.longitude);
-      }
-    }
-
-    const result: BranchAggregationData[] = [];
-    map.forEach((item) => {
-      if (item.count > 0) {
-        // If incidentOnly is ON, hide branches that have zero affected stores
-        if (incidentOnly && item.dangerCount === 0 && item.warningCount === 0) {
-          return;
-        }
-
-        result.push({
-          cabang: item.cabang,
-          latitude: item.sumLat / item.count,
-          longitude: item.sumLng / item.count,
-          totalStores: incidentOnly ? item.dangerCount + item.warningCount : item.count,
-          dangerCount: item.dangerCount,
-          warningCount: item.warningCount,
-          bounds: { south: item.south, west: item.west, north: item.north, east: item.east },
-        });
-      }
+      // With "incident only" on, a region without affected stores is hidden.
+      if (incidentOnly && dangerCount === 0 && warningCount === 0) return null;
+      return {
+        ...region,
+        cabang,
+        totalStores: incidentOnly ? dangerCount + warningCount : regionStores.length,
+        dangerCount,
+        warningCount,
+      };
     });
-
-    return result;
   }, [stores, incidentOnly]);
 
   // Partition stores into high-priority operational/affected stores vs safe/normal stores
@@ -1021,13 +923,13 @@ export default function MapInner({
                 const variant = getBranchMarkerVariant(status, currentZoom);
                 return (
                   <Marker
-                    key={`${branch.cabang}-${variant}-${status?.tone ?? "none"}`}
+                    key={`${branch.cabang}-${branch.region?.index ?? 1}-${variant}-${status?.tone ?? "none"}`}
                     position={[branch.latitude, branch.longitude]}
                     icon={createBranchFlagIcon(branch, false, { tone: status?.tone ?? null, variant })}
                   >
                     <Tooltip direction="top" offset={[0, variant === "dot" ? -8 : -28]} opacity={0.95}>
                       <div className="text-xs font-semibold text-slate-900 px-1">
-                        Cabang {branch.cabang}: {branch.totalStores} toko
+                        Cabang {branchRegionLabel(branch)}: {branch.totalStores} toko
                       </div>
                     </Tooltip>
                     <Popup className="sparta-map-card-popup" closeButton={false} maxWidth={340} minWidth={260}>
@@ -1184,7 +1086,7 @@ export default function MapInner({
               ahoBranchAggregations.map((branch) => {
                 return (
                   <Marker
-                    key={`aho-branch-${branch.cabang}`}
+                    key={`aho-branch-${branch.cabang}-${branch.region?.index ?? 1}`}
                     position={[branch.latitude, branch.longitude]}
                     icon={createBranchFlagIcon(branch, true, { variant: "pill" })}
                   >
@@ -1193,7 +1095,7 @@ export default function MapInner({
                     </Popup>
                     <Tooltip direction="top" offset={[0, -28]} opacity={0.95}>
                       <div className="text-xs font-semibold text-slate-900 px-1 py-0.5">
-                        <span className="font-bold">Cabang {branch.cabang}</span>: {formatAhoBadgeLabel(branch.totalStores, branch.storesWithTickets ?? 0)} ({(branch.percentage ?? 0).toFixed(1)}%)
+                        <span className="font-bold">Cabang {branchRegionLabel(branch)}</span>: {formatAhoBadgeLabel(branch.totalStores, branch.storesWithTickets ?? 0)} ({(branch.percentage ?? 0).toFixed(1)}%)
                       </div>
                     </Tooltip>
                   </Marker>

@@ -33,6 +33,8 @@ interface MapViewProps {
   branchAssessment?: BranchAssessmentInput;
   /** Called when a map card (branch, earthquake, flood) opens, so the store panel can close. */
   onMapCardOpen?: () => void;
+  /** "Fokus ke Cabang Ini": the page narrows the map to that branch's stores. */
+  onFocusBranch?: (cabang: string) => void;
   flyToTarget: { lat: number; lng: number; zoom?: number } | null;
   showRadar?: boolean;
   radarTileUrl?: string;

@@ -2,6 +2,7 @@ import { Building2 } from "lucide-react";
 import type { QuakeCardStatus, QuakeCardTone } from "@/lib/earthquake-dashboard-status";
 import type { BranchAggregationData } from "./map-marker-icons";
 import { MapCardFrame, MapCardRow } from "./map-card-frame";
+import { branchRegionLabel } from "@/lib/map/branch-regions";
 
 export type BranchCardMode = "event" | "store" | "aho";
 
@@ -34,7 +35,7 @@ export function BranchMapCard({
     <MapCardFrame
       icon={<Building2 className="size-4" />}
       eyebrow="Cabang"
-      title={branch.cabang}
+      title={branchRegionLabel(branch)}
       onClose={onClose}
       action={{ label: "Fokus ke Cabang Ini", onClick: onFocus }}
     >
@@ -45,7 +46,10 @@ export function BranchMapCard({
         </p>
       )}
 
-      <MapCardRow label="Total toko" value={branch.totalStores.toLocaleString("id-ID")} />
+      <MapCardRow label={branch.region ? "Toko di wilayah ini" : "Total toko"} value={branch.totalStores.toLocaleString("id-ID")} />
+      {branch.region && (
+        <MapCardRow label="Total toko cabang" value={branch.region.branchTotal.toLocaleString("id-ID")} />
+      )}
 
       {mode === "event" && (
         <>

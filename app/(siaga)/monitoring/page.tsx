@@ -767,6 +767,7 @@ export default function MonitoringPage() {
               handleSelectStore(null as any);
               setSelectedFacility(null);
             }}
+            onFocusBranch={(cabang) => setFacilityBranch(cabang)}
             flyToTarget={flyToTarget}
             showRadar={mapMode === "event" && showRadar}
             radarTileUrl={radarData?.tileUrl}
@@ -780,6 +781,21 @@ export default function MonitoringPage() {
             theme={theme}
             onViewportChange={handleViewportChange}
           />
+
+          {facilityBranch && (
+            <div className="absolute top-3 left-1/2 z-[450] -translate-x-1/2 flex items-center gap-1 rounded-full border border-border bg-card/95 py-1 pl-3 pr-1 text-xs font-semibold text-foreground shadow-md">
+              <span>Cabang {facilityBranch}</span>
+              <button
+                type="button"
+                onClick={() => setFacilityBranch("")}
+                className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                aria-label="Tampilkan semua cabang"
+                title="Tampilkan semua cabang"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          )}
 
           {mapMode === "dc" && displayedLocations.length === 0 && !facilityFetchError && (
             <div role="status" className="pointer-events-none absolute bottom-20 left-1/2 z-[450] w-[min(360px,calc(100%-24px))] -translate-x-1/2 rounded-xl border border-border bg-card/95 p-4 text-center shadow-lg">
