@@ -62,6 +62,7 @@ scripts/*
 !scripts/worker-daemon.ts
 !scripts/supervise-web-worker.mjs
 !scripts/health-combined.mjs
+!scripts/migrate-storage-to-drive.ts
 
 # UAT simulation & actual runtime uploads in public directory
 public/simulasi-uat
