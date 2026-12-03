@@ -41,6 +41,18 @@ export async function POST(request: Request) {
     const simulatedNowParam = (body.simulatedNow as string) || searchParams.get("simulatedNow");
     const includeTestIds = Boolean(body.includeTestIds || searchParams.get("includeTestIds") === "true");
 
+    // A future simulatedNow would expire every report still waiting for inspection, so production
+    // always runs on the real clock (Zero Operational Bypass for System Admin).
+    if (process.env.NODE_ENV === "production" && (simulatedNowParam || includeTestIds)) {
+      return NextResponse.json(
+        {
+          error: "simulatedNow dan includeTestIds tidak diizinkan di production.",
+          code: "SIMULATED_CLOCK_FORBIDDEN",
+        },
+        { status: 403 }
+      );
+    }
+
     const now = simulatedNowParam ? new Date(simulatedNowParam) : new Date();
     const result = await processReportLifecycles({
       now,

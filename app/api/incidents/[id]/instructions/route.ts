@@ -88,6 +88,14 @@ export async function POST(request: Request, { params }: RouteContext) {
       );
     }
 
+    // Same visibility as GET: HO cannot instruct on a manual report BnM has not confirmed yet.
+    if (!await canAccessReportAsync(sessionUser, report)) {
+      return NextResponse.json(
+        { error: "Unauthorized: Anda tidak berhak mengakses laporan ini" },
+        { status: 403 }
+      );
+    }
+
     const roleTag = (sessionUser.role || "ho").toUpperCase();
     const instructionId = `INS-${roleTag}-${Date.now().toString().slice(-8)}`;
     const instruction: ManagementInstruction = {
