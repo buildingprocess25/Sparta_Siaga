@@ -455,16 +455,18 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
   // Index incidents by store ID and affected stores for 2D operational status derivation (Requirement 9 & 10)
   const incidentByStoreCode = useMemo(() => {
     const map = new Map<string, IncidentRecord>();
+    // Case Close stores "closed"; older reports may still carry "resolved".
+    const isFinished = (inc?: IncidentRecord) => inc?.status === "resolved" || inc?.status === "closed";
     for (const inc of incidents) {
       if (inc.storeId) {
-        if (!map.has(inc.storeId) || map.get(inc.storeId)?.status === "resolved") {
+        if (!map.has(inc.storeId) || isFinished(map.get(inc.storeId))) {
           map.set(inc.storeId, inc);
         }
       }
       if (Array.isArray(inc.affectedStores)) {
         for (const aff of inc.affectedStores) {
           if (aff.kode_toko) {
-            if (!map.has(aff.kode_toko) || map.get(aff.kode_toko)?.status === "resolved") {
+            if (!map.has(aff.kode_toko) || isFinished(map.get(aff.kode_toko))) {
               map.set(aff.kode_toko, inc);
             }
           }

@@ -16,6 +16,7 @@ function memoryRegistry(): StoredFileRegistry & { rows: Map<string, StoredFileRe
     rows,
     async register(record) {
       rows.set(record.storageKey, { ...record, syncAttempts: 0, lastError: null });
+      return true;
     },
     async find(key) {
       return rows.get(key) ?? null;
@@ -85,6 +86,23 @@ test("synced upload moves the local copy into the cache and reads back from it",
   assert.equal(await exists(localPath), false, "local copy leaves the volume after a verified upload");
   assert.deepEqual(folders[0], ["BANDUNG", "SIAGA", "LAP-1 - Toko A-B", "01 Pemeriksaan"]);
   assert.equal((await readStoredFile("wm_LAP-1_1_a.jpg", deps))?.toString(), "photo-bytes");
+});
+
+test("upload without a registry row (table missing) trashes the Drive copy and keeps the local file", async () => {
+  const discarded: string[] = [];
+  const ctx = await setup({
+    discard: async (fileId) => {
+      discarded.push(fileId);
+    },
+  });
+  ctx.registry.register = async () => false;
+  const { localPath, buffer } = await ctx.write("doc_LAP-9_ceklis.pdf", "ceklis-bytes");
+
+  const outcome = await storeFile({ category: "milestone", storageKey: "doc_LAP-9_ceklis.pdf", reportId: "LAP-9", buffer, mimeType: "application/pdf", localPath }, ctx.deps);
+
+  assert.equal(outcome, "LOCAL_ONLY");
+  assert.deepEqual(discarded, ["drive-doc_LAP-9_ceklis.pdf"], "an unregistered Drive file can never be read back");
+  assert.equal(await exists(localPath), true, "the volume copy is the only one readers can find");
 });
 
 test("synced file missing from the cache is downloaded from Drive", async () => {

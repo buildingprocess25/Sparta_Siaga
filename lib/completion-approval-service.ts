@@ -4,18 +4,19 @@
  * Flow resmi setelah physical work mencapai work_status = COMPLETED:
  * 
  * TOKO / BMS flow:
- * BMS (PIC) → BMC (Coordinator) → BM (Manager Branch) → Case Close (resolved)
+ * BMS (PIC) → BMC (Coordinator) → BM (Manager Branch) → Case Close (closed)
  * 
  * DC / WH flow:
- * BES (PIC) → BEC (Coordinator) → BM (Manager Branch) → Case Close (resolved)
+ * BES (PIC) → BEC (Coordinator) → BM (Manager Branch) → Case Close (closed)
  * 
  * BUILDING flow:
- * BBS (PIC) → BBC (Coordinator) → BM (Manager Branch) → Case Close (resolved)
+ * BBS (PIC) → BBC (Coordinator) → BM (Manager Branch) → Case Close (closed)
  * 
  * Separation of Duties:
  * - Physical Work Completion (work_status = COMPLETED)
  * - Administrative Approval (Coordinator & Manager)
- * - Case Close (incident.status = resolved)
+ * - Final Approval BM (incident.status = approved_pending_close)
+ * - Case Close by BM (incident.status = closed)
  * 
  * Zero Operational Bypass for System Admin is strictly enforced.
  */

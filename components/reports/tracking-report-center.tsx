@@ -72,6 +72,7 @@ export function TrackingReportCenter({
       case "in_maintenance":
         return { label: "Penanganan Fisik", color: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400" };
       case "resolved":
+      case "closed":
         return { label: "Selesai", color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400" };
       default:
         return { label: "Dalam Proses", color: "bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-400" };
