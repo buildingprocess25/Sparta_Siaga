@@ -33,6 +33,8 @@ export interface BranchAggregationData {
   latitude: number;
   longitude: number;
   totalStores: number;
+  /** Extent of the branch's stores, used by "Fokus ke Cabang Ini". */
+  bounds?: { south: number; west: number; north: number; east: number };
   dangerCount?: number;
   warningCount?: number;
   storesWithTickets?: number;
@@ -58,72 +60,69 @@ export interface SpartaMarkerOptions {
   popupAnchor: [number, number];
 }
 
+export type BranchMarkerTone = "red" | "amber" | "green";
+
+export interface BranchMarkerOptions {
+  /** V1 + MMI status of the branch for the earthquake in focus; null/undefined = neutral. */
+  tone?: BranchMarkerTone | null;
+  /** "dot" at national zoom for branches without red/amber status, "pill" otherwise. */
+  variant?: "dot" | "pill";
+}
+
+const BRANCH_TONE_FILL: Record<BranchMarkerTone, string> = {
+  red: "bg-incident-red",
+  amber: "bg-incident-amber",
+  green: "bg-incident-green",
+};
+
+const BRANCH_TONE_BORDER: Record<BranchMarkerTone, string> = {
+  red: "border-incident-red",
+  amber: "border-incident-amber",
+  green: "border-border",
+};
+
 /**
- * 1. MARKER CABANG: Anchored Flag-Style Marker
- * Height: 28-32px card, anchor at center-bottom stem.
- * Surface: Clean white/light surface, dark text, status-colored ring/accent, no dark navy fills.
+ * 1. MARKER CABANG
+ * Colour comes from the branch's V1 + MMI status (same rule as the dashboard card), never from
+ * radius counts. Pill = labelled flag anchored at its stem; dot = unlabelled point for national zoom.
  */
 export function getBranchFlagIconOptions(
   branch: BranchAggregationData,
   isAho: boolean = false,
-  isSelected: boolean = false
+  options: BranchMarkerOptions = {}
 ): SpartaMarkerOptions {
   const branchName = branch.cabang || "Lainnya";
-
-  let indicatorColor = "bg-emerald-500";
+  const tone = options.tone ?? null;
+  let fill = tone ? BRANCH_TONE_FILL[tone] : "bg-primary";
+  let borderClass = tone ? BRANCH_TONE_BORDER[tone] : "border-border";
   let metricText = `${branch.totalStores} Toko`;
-  let metricBadgeClass = "bg-slate-100 text-slate-800 border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700";
-  let borderClass = isSelected
-    ? "border-[#0284c7] ring-2 ring-[#0284c7]/40 shadow-sm"
-    : "border-slate-300 dark:border-slate-700 hover:border-slate-400";
-  let dotAnchorColor = "bg-[#0284c7]";
 
   if (isAho) {
     const pct = branch.percentage ?? 0;
-    const ahoColor = getAhoColor(pct);
-    indicatorColor = ahoColor.bgClass;
+    fill = getAhoColor(pct).bgClass;
     metricText = `${Math.round(pct)}%`;
-    metricBadgeClass = ahoColor.badgeClass;
-    dotAnchorColor = ahoColor.color === "#dc2626" ? "bg-red-600" : "bg-[#0284c7]";
-    if (pct > 70) {
-      borderClass = isSelected
-        ? "border-red-600 ring-2 ring-red-400/50 shadow-sm"
-        : "border-red-500/80 hover:border-red-400";
-    }
-  } else {
-    const hasDanger = (branch.dangerCount ?? 0) > 0;
-    const hasWarning = (branch.warningCount ?? 0) > 0;
-    if (hasDanger) {
-      indicatorColor = "bg-red-500 animate-pulse";
-      metricBadgeClass = "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800";
-      borderClass = isSelected
-        ? "border-red-600 ring-2 ring-red-400/50 shadow-sm"
-        : "border-red-500/80 hover:border-red-400";
-      dotAnchorColor = "bg-red-600";
-    } else if (hasWarning) {
-      indicatorColor = "bg-amber-500";
-      metricBadgeClass = "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800";
-      borderClass = isSelected
-        ? "border-amber-500 ring-2 ring-amber-400/50 shadow-sm"
-        : "border-amber-400/80 hover:border-amber-300";
-      dotAnchorColor = "bg-amber-500";
-    }
+    borderClass = "border-border";
   }
 
-  // Anchored flag with clean white surface, dark text, and precise bottom anchor
+  if (options.variant === "dot") {
+    return {
+      html: `<div class="sparta-branch-dot cursor-pointer size-3.5 rounded-full border-2 border-card ${fill} shadow-xs" title="${branchName}"></div>`,
+      className: "sparta-branch-div-icon",
+      iconSize: [14, 14],
+      iconAnchor: [7, 7],
+      popupAnchor: [0, -8],
+    };
+  }
+
   const html = `
     <div class="sparta-branch-marker group cursor-pointer select-none flex flex-col items-center">
-      <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border ${borderClass} text-slate-900 dark:text-slate-100 shadow-md transition-all duration-150 group-hover:scale-105 group-hover:z-50">
-        <span class="w-2 h-2 rounded-full ${indicatorColor} shrink-0 shadow-xs"></span>
-        <span class="text-[11px] font-bold tracking-tight text-slate-800 dark:text-slate-100 whitespace-nowrap max-w-[95px] truncate" title="${branchName}">
-          ${branchName}
-        </span>
-        <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${metricBadgeClass} whitespace-nowrap">
-          ${metricText}
-        </span>
+      <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-card text-card-foreground border ${borderClass} shadow-xs transition-transform duration-150 motion-reduce:transition-none group-hover:scale-105">
+        <span class="size-2 rounded-full ${fill} shrink-0"></span>
+        <span class="text-[12px] font-semibold text-foreground whitespace-nowrap max-w-[95px] truncate" title="${branchName}">${branchName}</span>
+        <span class="text-[11px] font-mono font-medium px-1.5 py-0.5 rounded border border-border bg-muted text-foreground whitespace-nowrap">${metricText}</span>
       </div>
-      <div class="w-0 h-0 border-x-4 border-x-transparent border-t-5 border-t-white dark:border-t-slate-900 drop-shadow-[0_1px_1px_rgba(0,0,0,0.15)] -mt-px"></div>
-      <div class="w-1.5 h-1.5 rounded-full ${dotAnchorColor} border border-white dark:border-slate-800 shadow-xs -mt-0.5"></div>
+      <div class="w-0 h-0 border-x-4 border-x-transparent border-t-5 border-t-card -mt-px"></div>
+      <div class="size-1.5 rounded-full ${fill} border border-card -mt-0.5"></div>
     </div>
   `;
 
@@ -139,9 +138,9 @@ export function getBranchFlagIconOptions(
 export function createBranchFlagIcon(
   branch: BranchAggregationData,
   isAho: boolean = false,
-  isSelected: boolean = false
+  options: BranchMarkerOptions = {}
 ): L.DivIcon {
-  return toDivIcon(getBranchFlagIconOptions(branch, isAho, isSelected));
+  return toDivIcon(getBranchFlagIconOptions(branch, isAho, options));
 }
 
 /**

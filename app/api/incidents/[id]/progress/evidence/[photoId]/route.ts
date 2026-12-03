@@ -24,7 +24,7 @@ export async function GET(_: Request, { params }: RouteContext) {
     const sessionUser = await getSessionUser();
     if (!sessionUser) {
       return NextResponse.json(
-        { error: "Unauthorized — Sesi login diperlukan untuk mengakses foto progress.", code: "UNAUTHORIZED" },
+        { error: "Unauthorized: Sesi login diperlukan untuk mengakses foto progress.", code: "UNAUTHORIZED" },
         { status: 401 }
       );
     }

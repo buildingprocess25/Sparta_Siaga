@@ -133,19 +133,6 @@ export function NotificationCenterSheet({
     }
   };
 
-  const handleTestDesktopPopup = () => {
-    triggerDesktopPopup({
-      id: "test-popup",
-      title: "Gempa M5.6 — Cabang SIDOARJO",
-      body: "2 gerai toko berada di Zona Prioritas Pantau SPARTA. Harap bersiap.",
-      disasterType: "earthquake",
-      ticketNumber: "ESC-SID-9912",
-      branch: "SIDOARJO",
-      isSimulation: true,
-      onClickDetail: () => {},
-    });
-  };
-
   const toggleGroupExpand = (canonicalId: string) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev);

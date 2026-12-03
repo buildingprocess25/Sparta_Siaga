@@ -183,9 +183,9 @@ export function WorkReadinessCard({
   const getCategoryLabel = (cat: WorkReadinessCategory) => {
     switch (cat) {
       case "STORE_BMS":
-        return "Toko — BMS (Building Maintenance Store)";
+        return "Toko: BMS (Building Maintenance Store)";
       case "DC_WH_BES":
-        return "DC / Gudang — BES (Building Equipment Specialist)";
+        return "DC / Gudang: BES (Building Equipment Specialist)";
       case "BUILDING":
         return "Building Maintenance";
       case "REKANAN":

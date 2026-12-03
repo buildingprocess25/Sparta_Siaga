@@ -65,7 +65,7 @@ function toRad(degrees: number): number {
  */
 export function calculateSpartaMonitoringZone(
   magnitude: number,
-  depthKm: number = 10
+  depthKm: number = Number.NaN
 ): { priorityRadiusKm: number; monitoringRadiusKm: number } {
   const coverage = getV1Coverage(magnitude, depthKm);
   const v1Radius = coverage.v1DistanceKm ?? 0;
@@ -160,7 +160,7 @@ export function assessStoreRisk(
 
     if (isNaN(dist)) continue;
 
-    const coverage = (event as any).v1Coverage ?? getV1Coverage(event.magnitude, event.depthKm ?? 10);
+    const coverage = (event as any).v1Coverage ?? getV1Coverage(event.magnitude, event.depthKm ?? Number.NaN);
     const v1Radius = (event as any).v1DistanceKm ?? (event as any).priorityRadiusKm ?? coverage.v1DistanceKm;
     const storeMmi = store.officialMmi ?? store.mmi ?? null;
     const isInsideV1 = v1Radius !== null && v1Radius > 0 && dist <= v1Radius;
@@ -291,7 +291,7 @@ export function evaluateAffectedLocations<T extends LocationItem>(
   },
   locations: T[]
 ): AffectedLocationSummary<T> {
-  const depth = earthquake.depthKm ?? 10;
+  const depth = earthquake.depthKm ?? Number.NaN;
   const radii = (earthquake.priorityRadiusKm && earthquake.monitoringRadiusKm)
     ? { priorityRadiusKm: earthquake.priorityRadiusKm, monitoringRadiusKm: earthquake.monitoringRadiusKm }
     : calculateSpartaMonitoringZone(earthquake.magnitude, depth);

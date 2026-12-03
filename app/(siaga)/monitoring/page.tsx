@@ -28,7 +28,6 @@ import { MapControls } from "@/components/map/map-controls";
 import {
   LocationDetailPanel,
   type FacilityDetail,
-  type BranchSummaryDetail,
 } from "@/components/map/location-detail-panel";
 import { LocationListSheet } from "@/components/map/location-list-sheet";
 import { EarthquakeListModal } from "@/components/disaster/earthquake-list-modal";
@@ -38,6 +37,15 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { useEarthquakeAssessment } from "@/lib/use-earthquake-assessment";
+import type { BranchAssessmentInput } from "@/lib/map/branch-map-status";
+import { deriveQuakeCardStatus, type QuakeCardTone } from "@/lib/earthquake-dashboard-status";
+
+const HEADER_TONE_CLASS: Record<QuakeCardTone, string> = {
+  red: "bg-incident-red/10 text-incident-red",
+  amber: "bg-incident-amber/10 text-incident-amber",
+  green: "bg-incident-green/10 text-incident-green",
+};
 
 function MonitoringDeepLinkHandler() {
   const searchParams = useSearchParams();
@@ -140,7 +148,6 @@ export default function MonitoringPage() {
   const [facilityRefreshKey, setFacilityRefreshKey] = useState(0);
   const [isLocationListOpen, setIsLocationListOpen] = useState(false);
   const [selectedFacility, setSelectedFacility] = useState<FacilityDetail | null>(null);
-  const [selectedBranch, setSelectedBranch] = useState<BranchSummaryDetail | null>(null);
   const [isEarthquakeModalOpen, setIsEarthquakeModalOpen] = useState(false);
   const [viewport, setViewport] = useState<{ north: number; south: number; east: number; west: number } | null>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -308,6 +315,17 @@ export default function MonitoringPage() {
 
   const mapEarthquakes = activeQuakes;
 
+  // Branch colours on the map follow the same V1 + MMI decision as the dashboard card.
+  const focusQuake = mapMode === "event" ? latestEq : undefined;
+  const focusQuakeAssessment = useEarthquakeAssessment(focusQuake?.id);
+  // Header chip uses the national result, the same rule as the dashboard card for HO.
+  const headerQuakeStatus = focusQuake
+    ? deriveQuakeCardStatus({ magnitude: Number(focusQuake.magnitude), assessment: focusQuakeAssessment })
+    : null;
+  const branchAssessment: BranchAssessmentInput = focusQuake
+    ? { magnitude: Number(focusQuake.magnitude), summary: focusQuakeAssessment }
+    : null;
+
   // Convert facilities to Store-compatible format with evaluated earthquake risk
   const locationModeStores = useMemo<Store[]>(() => {
     return facilities
@@ -407,7 +425,6 @@ export default function MonitoringPage() {
   const handleCloseDetail = () => {
     handleSelectStore(null as any);
     setSelectedFacility(null);
-    setSelectedBranch(null);
   };
 
   const handleCloseAllSheets = () => {
@@ -484,7 +501,7 @@ export default function MonitoringPage() {
             <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow-xs">
               <MapPin className="w-4 h-4" />
             </div>
-            <span className="font-semibold text-xs tracking-tight text-foreground uppercase hidden sm:inline">
+            <span className="hidden xl:inline whitespace-nowrap text-xs font-semibold text-foreground">
               Peta Monitoring
             </span>
           </div>
@@ -521,11 +538,18 @@ export default function MonitoringPage() {
         <div className="flex-1 max-w-md hidden md:flex items-center justify-center">
           {mapMode === "event" ? (
             latestEq && (
-              <div className="flex items-center gap-2 px-2.5 py-1 rounded-md border border-border bg-muted/30 text-xs truncate max-w-full">
-                <span className="font-bold text-red-600 dark:text-red-400 bg-red-500/10 px-1.5 py-0.5 rounded text-[10px]">
+              <div
+                className="flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1 text-xs"
+                title={`${latestEq.title || latestEq.place || ""}${headerQuakeStatus ? ` · ${headerQuakeStatus.label}` : ""}`}
+              >
+                <span
+                  className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-label font-medium ${
+                    headerQuakeStatus ? HEADER_TONE_CLASS[headerQuakeStatus.tone] : "bg-muted text-foreground"
+                  }`}
+                >
                   M {latestEq.magnitude}
                 </span>
-                <span className="truncate text-muted-foreground">
+                <span className="min-w-0 truncate whitespace-nowrap text-muted-foreground">
                   {latestEq.title || latestEq.place}
                 </span>
               </div>
@@ -724,13 +748,12 @@ export default function MonitoringPage() {
             incidentOnly={mapMode === "event" && incidentOnly}
             statusFilter={mapMode === "event" ? statusFilter : "all"}
             selectedStore={selectedStore}
-            selectedBranch={selectedBranch}
+            branchAssessment={branchAssessment}
             onSelectStore={(store) => {
               setFilterOpen(false);
               setIsLocationListOpen(false);
               setIsEarthquakeModalOpen(false);
               setIsAffectedSheetOpen(false);
-              setSelectedBranch(null);
               const fac = facilityByStoreId.get(store.id);
               if (fac) {
                 setSelectedFacility(fac);
@@ -739,14 +762,10 @@ export default function MonitoringPage() {
               }
               handleSelectStore(store);
             }}
-            onSelectBranch={(branch) => {
-              setFilterOpen(false);
-              setIsLocationListOpen(false);
-              setIsEarthquakeModalOpen(false);
-              setIsAffectedSheetOpen(false);
+            onMapCardOpen={() => {
+              // One detail at a time: a map card (branch, earthquake, flood) closes the store panel.
               handleSelectStore(null as any);
               setSelectedFacility(null);
-              setSelectedBranch(branch);
             }}
             flyToTarget={flyToTarget}
             showRadar={mapMode === "event" && showRadar}
@@ -775,11 +794,10 @@ export default function MonitoringPage() {
         </div>
 
         {/* Right Contextual Detail Panel (Desktop in-workspace panel - Region G) */}
-        {!isMobile && (activeDetailStore || activeDetailFacility || selectedBranch) && (
+        {!isMobile && (activeDetailStore || activeDetailFacility) && (
           <LocationDetailPanel
             location={activeDetailStore}
             facility={activeDetailFacility}
-            branch={selectedBranch}
             onClose={handleCloseDetail}
             isMobile={false}
             locationMode={mapMode}
@@ -793,12 +811,11 @@ export default function MonitoringPage() {
       </div>
 
       {/* CONTEXTUAL DETAIL SHEET (MOBILE: Non-overlapping Bottom Sheet - Region G) */}
-      {isMobile && (activeDetailStore || activeDetailFacility || selectedBranch) && (
+      {isMobile && (activeDetailStore || activeDetailFacility) && (
         <div data-testid="detail-fasilitas-sheet" aria-label="Detail fasilitas">
           <LocationDetailPanel
             location={activeDetailStore}
             facility={activeDetailFacility}
-            branch={selectedBranch}
             onClose={handleCloseDetail}
             isMobile={true}
             locationMode={mapMode}

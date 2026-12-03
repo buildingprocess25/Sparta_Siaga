@@ -384,8 +384,8 @@ export function EstimationModal({
                 const extSystem = getExternalSystemConfig(isTkpToko ? "toko" : "dc");
                 const autoHandler = isTkpToko ? "BMS" : "BES";
                 const autoHandlerTitle = isTkpToko
-                  ? "BMS — SPARTA Maintenance (Gerai Toko)"
-                  : "BES — Engineering Warehouse (DC/Warehouse)";
+                  ? "BMS: SPARTA Maintenance (Gerai Toko)"
+                  : "BES: Engineering Warehouse (DC/Warehouse)";
                 const autoDesc = isTkpToko
                   ? "Estimasi pekerjaan gerai toko ditangani langsung oleh tim BMS cabang terkait."
                   : "Estimasi pekerjaan fasilitas DC/Warehouse ditangani langsung oleh tim BES cabang terkait.";

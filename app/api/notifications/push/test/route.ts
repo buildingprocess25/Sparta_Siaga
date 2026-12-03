@@ -86,7 +86,7 @@ export async function POST(request: Request) {
     const isEarthquakeTest = Boolean(body.disasterId || body.isEarthquake);
 
     const testPayload = {
-      title: body.title || (isEarthquakeTest ? "⚠️ [SIMULASI GEMPA] Peringatan Gempa Terdeteksi" : "🔔 SPARTA SIAGA — Test Web Push"),
+      title: body.title || (isEarthquakeTest ? "⚠️ [SIMULASI GEMPA] Peringatan Gempa Terdeteksi" : "🔔 SPARTA SIAGA: Test Web Push"),
       body: body.body || (isEarthquakeTest 
         ? `Simulasi pengujian deep-link gempa untuk ${sessionUser.name} (${new Date().toLocaleTimeString("id-ID")}).` 
         : `Pengujian Web Push real-time untuk ${sessionUser.name} (${new Date().toLocaleTimeString("id-ID")}).`),

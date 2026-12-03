@@ -8,6 +8,7 @@ import { SpartaIntegrationError } from './sparta-identity';
 import { fetchDisasterFeed } from './disaster-service';
 import { dbUpsertEarthquakeEvent, dbGetPendingEarthquakeEvents } from './earthquake-db';
 import { executeEarthquakeV1MmiWorkflow } from './earthquake-v1-mmi-service';
+import { isSyntheticEarthquake } from './earthquake-source-guard';
 import {
   hasEventAlreadyBeenProcessed,
   isNotificationCooldownActive,
@@ -629,11 +630,11 @@ export async function processEarthquakeAlertsAndReports(
     // are permitted to trigger automatic store reports or branch emergency notifications.
     const source = (eq.source || eq.sourcePrimary || "").toUpperCase();
     const isOfficialProvider = source === "BMKG" || source === "USGS";
-    const isSyntheticOrTest = Boolean(
-      (eq.id && /test|simul|uji|demo|p2_test/i.test(eq.id)) ||
-      (eq.title && /test|simul|uji|demo/i.test(eq.title)) ||
-      ((eq as any).provider_event_id && /test|simul|uji|demo/i.test((eq as any).provider_event_id))
-    );
+    const isSyntheticOrTest = isSyntheticEarthquake({
+      id: eq.id,
+      title: eq.title,
+      provider_event_id: (eq as { provider_event_id?: string | null }).provider_event_id,
+    });
 
     const simulationAuthorized = allowSimulation && isSimulationAllowed();
 

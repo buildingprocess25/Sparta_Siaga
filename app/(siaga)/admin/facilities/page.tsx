@@ -206,7 +206,7 @@ export default function FacilityAdminPage() {
                         )}
                       {branches.map((b) => (
                         <option key={b.code} value={b.code}>
-                          {b.code.toUpperCase() === b.name.toUpperCase() ? b.name : `${b.code} — ${b.name}`}
+                          {b.code.toUpperCase() === b.name.toUpperCase() ? b.name : `${b.code} · ${b.name}`}
                         </option>
                       ))}
                     </select>

@@ -566,7 +566,7 @@ export function IncidentAppShell({
                 EKOSISTEM DUMMY
               </span>
               <span className="truncate">
-                Database terisolasi (siaga_dummy) — Email, WhatsApp, Push, sinkronisasi, dan integrasi aktual dinonaktifkan.
+                Database terisolasi (siaga_dummy): Email, WhatsApp, Push, sinkronisasi, dan integrasi aktual dinonaktifkan.
               </span>
             </div>
             <span className="hidden md:inline-block text-[10px] font-mono font-bold uppercase tracking-wider text-slate-900 shrink-0 ml-2">
@@ -584,7 +584,7 @@ export function IncidentAppShell({
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-950"></span>
               </span>
               <span className="truncate">
-                ⚠️ MODE PENGUJIAN AKTIF — Transaksi UAT dialihkan ke database terisolasi. Notifikasi email &amp; push eksternal diblokir.
+                ⚠️ MODE PENGUJIAN AKTIF: Transaksi UAT dialihkan ke database terisolasi. Notifikasi email &amp; push eksternal diblokir.
               </span>
             </div>
             <Link

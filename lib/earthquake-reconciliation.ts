@@ -82,7 +82,8 @@ export async function findMatchingEarthquakesForLocation(params: {
     const eqLat = parseFloat(row.latitude);
     const eqLon = parseFloat(row.longitude);
     const mag = parseFloat(row.magnitude);
-    const depth = parseFloat(row.depth_km) || 10;
+    const parsedDepth = parseFloat(row.depth_km);
+    const depth = Number.isFinite(parsedDepth) ? parsedDepth : Number.NaN;
     const occurredAt = new Date(row.occurred_at);
 
     const distanceKm = calculateHaversineDistance(eqLat, eqLon, params.latitude, params.longitude);

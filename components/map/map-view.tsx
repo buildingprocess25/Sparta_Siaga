@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { Store, SpatialRisk } from "@/types/store";
 import { Earthquake } from "@/types/disaster";
 import { Loader2 } from "lucide-react";
-import type { BranchAggregationData } from "./map-marker-icons";
+import type { BranchAssessmentInput } from "@/lib/map/branch-map-status";
 
 const MapInner = dynamic(() => import("./map-inner"), {
   ssr: false,
@@ -29,8 +29,10 @@ interface MapViewProps {
   statusFilter: "all" | SpatialRisk;
   selectedStore: Store | null;
   onSelectStore: (store: Store) => void;
-  onSelectBranch?: (branch: BranchAggregationData) => void;
-  selectedBranch?: BranchAggregationData | null;
+  /** Earthquake in focus with its V1 + MMI summary; drives branch colours and labels. */
+  branchAssessment?: BranchAssessmentInput;
+  /** Called when a map card (branch, earthquake, flood) opens, so the store panel can close. */
+  onMapCardOpen?: () => void;
   flyToTarget: { lat: number; lng: number; zoom?: number } | null;
   showRadar?: boolean;
   radarTileUrl?: string;

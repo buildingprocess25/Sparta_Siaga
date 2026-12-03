@@ -933,7 +933,7 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
             role="status"
             className="border-b border-amber-300 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-950"
           >
-            Mode Development Read-Only (Data Aktual Production) — Hanya baca (PostgreSQL SELECT-only); simulasi, penulisan data, dan notifikasi dinonaktifkan.
+            Mode Development Read-Only (Data Aktual Production): hanya baca (PostgreSQL SELECT-only); simulasi, penulisan data, dan notifikasi dinonaktifkan.
           </div>
         )}
         {children}

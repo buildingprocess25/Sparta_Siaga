@@ -171,7 +171,7 @@ function EarthquakeCard({ eq, isDark, onFocusMap }: EventCardProps) {
               </div>
               <div className={`text-sm font-semibold ${isDark ? "text-slate-200" : "text-slate-800"}`}>
                 {(() => {
-                  const cov = eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? 10);
+                  const cov = eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? Number.NaN);
                   const r = eq.v1DistanceKm ?? cov.v1DistanceKm;
                   return r !== null ? `${r} km` : (eq.magnitude < 4.0 ? "Hanya Pemantauan" : "Tidak Berlaku");
                 })()}
@@ -182,7 +182,7 @@ function EarthquakeCard({ eq, isDark, onFocusMap }: EventCardProps) {
                 Kelompok Kedalaman
               </div>
               <div className={`text-sm font-semibold ${isDark ? "text-slate-200" : "text-slate-800"}`}>
-                {(eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? 10)).depthGroup}
+                {(eq.v1Coverage ?? getV1Coverage(eq.magnitude, eq.depthKm ?? Number.NaN)).depthGroup}
               </div>
             </div>
             <div>

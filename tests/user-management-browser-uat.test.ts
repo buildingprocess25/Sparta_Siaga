@@ -3,13 +3,19 @@ import test from "node:test";
 import { getDbPool, closeDbPool } from "../lib/db";
 import { GET as getUsersGet } from "../app/api/admin/users/route";
 import { signSession } from "../lib/jwt";
+import { dbGetUserById } from "../lib/user-db";
 import { querySpartaBatchModuleGrants } from "../lib/sso-service";
 
 test("User Management & SSO Grant Status — System Administrator Browser UAT Simulation", async (t) => {
+  // Same setup as user-management-sso-integration.test.ts: the isolated test DB holds development
+  // identities, and real logins sign the user's current token version.
+  process.env.APP_ENV = "development";
+  process.env.SPARTA_ENVIRONMENT = "development";
   const pool = getDbPool();
 
   async function createSessionCookie(userId: string) {
-    const token = await signSession({ id: userId });
+    const user = await dbGetUserById(userId);
+    const token = await signSession({ id: userId, v: user?.tokenVersion || 1 });
     return `siaga_session=${token}`;
   }
 
@@ -74,62 +80,18 @@ test("User Management & SSO Grant Status — System Administrator Browser UAT Si
     assert.equal(anonRes.status, 403, "Anonymous request must be rejected with 403 Forbidden");
   });
 
-  await t.test("UAT-3: Live Grant Status Verification & Safe Fallback", async () => {
-    // Batch query with mixed grant states
-    const mockGrants = [
-      {
-        userId: "usr_active_sso",
-        moduleId: "SIAGA",
-        hasGrant: true,
-        status: "ACTIVE",
-        role: "USER",
-        grantedAt: "2026-11-01T08:00:00.000Z",
-        revokedAt: null,
-      },
-      {
-        userId: "usr_revoked_sso",
-        moduleId: "SIAGA",
-        hasGrant: false,
-        status: "REVOKED",
-        role: "USER",
-        grantedAt: "2026-10-15T08:00:00.000Z",
-        revokedAt: "2026-11-08T10:00:00.000Z",
-      },
-      {
-        userId: "usr_no_grant_sso",
-        moduleId: "SIAGA",
-        hasGrant: false,
-        status: "NO_GRANT",
-        role: null,
-        grantedAt: null,
-        revokedAt: null,
-      },
-    ];
-
-    const mockFetch = async () =>
-      new Response(
-        JSON.stringify({
-          success: true,
-          verifiedAt: "2026-11-09T15:00:00.000Z",
-          count: mockGrants.length,
-          data: mockGrants,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-
-    const grantMap = await querySpartaBatchModuleGrants(
-      ["usr_active_sso", "usr_revoked_sso", "usr_no_grant_sso"],
-      { fetchFn: mockFetch as any, skipCache: true }
-    );
-
-    assert.equal(grantMap.get("usr_active_sso")?.status, "ACTIVE");
-    assert.equal(grantMap.get("usr_active_sso")?.label, "Aktif");
-
-    assert.equal(grantMap.get("usr_revoked_sso")?.status, "REVOKED");
-    assert.equal(grantMap.get("usr_revoked_sso")?.label, "Dicabut / Tidak Aktif");
-
-    assert.equal(grantMap.get("usr_no_grant_sso")?.status, "NO_GRANT");
-    assert.equal(grantMap.get("usr_no_grant_sso")?.label, "Tidak Ada Grant");
+  await t.test("UAT-3: Grant status stays UNVERIFIED by design (no Portal read endpoint)", async () => {
+    let networkCalls = 0;
+    const fetchFn = (async () => {
+      networkCalls++;
+      throw new Error("Portal must not be called for grant lookups");
+    }) as unknown as typeof fetch;
+    const grantMap = await querySpartaBatchModuleGrants(["usr_active_sso", "usr_revoked_sso"], { fetchFn, skipCache: true });
+    for (const id of ["usr_active_sso", "usr_revoked_sso"]) {
+      assert.equal(grantMap.get(id)?.status, "UNVERIFIED");
+      assert.equal(grantMap.get(id)?.label, "Belum Diverifikasi");
+    }
+    assert.equal(networkCalls, 0);
   });
 
   await closeDbPool();

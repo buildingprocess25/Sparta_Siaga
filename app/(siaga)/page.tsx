@@ -30,6 +30,9 @@ import { IncidentKpiRow } from "@/components/dashboard/incident-kpi-row";
 import { ActiveIncidentsTable } from "@/components/dashboard/active-incidents-table";
 import { MobileIncidentHome } from "@/components/mobile/mobile-incident-home";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { LatestQuakeCard } from "@/components/dashboard/latest-quake-card";
+import { deriveQuakeCardStatus, formatWibDateTime } from "@/lib/earthquake-dashboard-status";
+import { useEarthquakeAssessment } from "@/lib/use-earthquake-assessment";
 
 interface CurrentUser {
   id: string;
@@ -104,6 +107,23 @@ export default function DashboardPage() {
 
     return { isAdmin, isHO, isBMM, isBES, isBBS, isBMS, roleCode: r };
   }, [currentUser]);
+
+  // V1 + MMI outcome for the latest earthquake; refreshed while the 10-minute window may still be open.
+  const latestQuake = disasterData?.latestBmkgEarthquake;
+  const quakeAssessment = useEarthquakeAssessment(latestQuake?.id);
+
+  const quakeCardStatus = useMemo(
+    () =>
+      latestQuake
+        ? deriveQuakeCardStatus({
+            magnitude: Number(latestQuake.magnitude),
+            assessment: quakeAssessment,
+            // HO and System Administrator see the national result; branch roles see their own branch.
+            branch: roleInfo.isAdmin || roleInfo.isHO ? null : currentUser?.branch ?? null,
+          })
+        : null,
+    [latestQuake, quakeAssessment, roleInfo.isAdmin, roleInfo.isHO, currentUser?.branch]
+  );
 
   // Derived Metrics
   const storeReports = useMemo(
@@ -724,30 +744,16 @@ export default function DashboardPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Left Column: Recent Alert */}
               <div>
-                {disasterData?.latestBmkgEarthquake ? (
-                  <div className="bg-[#D9272E]/10 border border-[#D9272E]/20 rounded-xl p-4 h-full">
-                    <div className="flex items-center gap-2 text-[#D9272E] font-bold text-sm mb-2">
-                      <Activity className="w-4 h-4" />
-                      Gempa Terkini
-                    </div>
-                    <div className="text-2xl font-black text-[#D9272E] mb-1">
-                      M {disasterData.latestBmkgEarthquake.magnitude}
-                    </div>
-                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">
-                      {disasterData.latestBmkgEarthquake.title}
-                    </div>
-                    <div className="text-[10px] text-slate-500 mb-4">
-                      {disasterData.latestBmkgEarthquake.time} • Kedalaman{" "}
-                      {disasterData.latestBmkgEarthquake.depth}
-                    </div>
-
-                    <div className="bg-white dark:bg-slate-800 rounded-lg p-3 text-xs border border-[#D9272E]/10">
-                      <div className="text-slate-500 mb-1">Estimasi Area Dampak SPARTA</div>
-                      <div className="font-bold text-slate-800 dark:text-slate-100 text-lg">
-                        {dangerCount} Toko dalam pantauan
-                      </div>
-                    </div>
-                  </div>
+                {latestQuake && quakeCardStatus ? (
+                  <LatestQuakeCard
+                    quake={{
+                      magnitude: Number(latestQuake.magnitude),
+                      title: latestQuake.title,
+                      time: latestQuake.time,
+                      depth: latestQuake.depth,
+                    }}
+                    status={quakeCardStatus}
+                  />
                 ) : (
                   <div className="bg-[#16A34A]/10 border border-[#16A34A]/20 rounded-xl p-6 h-full flex flex-col justify-center text-center">
                     <div className="text-[#16A34A] font-bold text-sm mb-1">Kondisi Aman</div>
@@ -794,10 +800,10 @@ export default function DashboardPage() {
                           <span className="truncate">{inc.storeName}</span>
                         </span>
                         <span
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                          className={`text-label font-medium px-2 py-0.5 rounded-full ${
                             inc.status === "verifying" || inc.status === "pending_confirmation"
-                              ? "bg-[#F59E0B]/10 text-[#F59E0B]"
-                              : "bg-[#EAF2FB] text-[#1D5AA6]"
+                              ? "bg-status-revision-bg text-status-revision-fg"
+                              : "bg-status-submitted-bg text-status-submitted-fg"
                           }`}
                         >
                           {inc.status === "verifying" || inc.status === "pending_confirmation"
@@ -811,7 +817,7 @@ export default function DashboardPage() {
                           : inc.disasterType === "earthquake"
                           ? "Gempa"
                           : inc.disasterType}{" "}
-                        • {inc.branch} • {inc.date}
+                        · {inc.branch} · {formatWibDateTime(inc.date) === "-" ? inc.date : formatWibDateTime(inc.date)}
                       </div>
                     </div>
                   ))}

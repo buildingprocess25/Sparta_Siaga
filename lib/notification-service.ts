@@ -261,7 +261,7 @@ export async function recordNotificationLog(params: DispatchNotificationParams):
     const emailResult = await sendEmergencyEmail({
       to: recipient,
       branch: params.branch,
-      subject: `[EMERGENCY SIAGA] ${params.title} — ${ticketNumber}`,
+      subject: `[EMERGENCY SIAGA] ${params.title} · ${ticketNumber}`,
       html: emailHtml,
       disasterId: params.canonicalEventId || params.disasterId,
       ticketNumber,

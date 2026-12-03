@@ -361,7 +361,7 @@ export function MapToolbar({
                 LIVE
               </span>
               <span className="font-bold text-slate-900 dark:text-white truncate">
-                M {latestEarthquake.magnitude} — {latestEarthquake.title || latestEarthquake.place}
+                M {latestEarthquake.magnitude} · {latestEarthquake.title || latestEarthquake.place}
               </span>
               <span className="text-slate-500 font-mono hidden md:inline">
                 • {latestEarthquake.depth}
