@@ -139,8 +139,8 @@ export function validateDummyFixtureOffline(
   if (hasAdminCapability(hoCtx, "MANAGE_USERS")) {
     throw new Error("Akun HO Admin tidak boleh memiliki kapabilitas System Admin.");
   }
-  if (!canCreateManagementInstruction(hoCtx)) {
-    throw new Error("Akun HO Admin harus dapat membuat Management Instruction.");
+  if (canCreateManagementInstruction(hoCtx)) {
+    throw new Error("Akun HO Admin tidak boleh membuat Management Instruction (khusus GM/SM HO).");
   }
   const sampleReport = {
     id: "INC-CHECK",

@@ -345,13 +345,11 @@ export const ROLE_PERMISSION_CATALOG: Record<string, readonly PermissionKey[]> =
   admin: [
     "REPORT_VIEW_ALL",
     "NOTIFICATION_VIEW",
-    "MANAGEMENT_INSTRUCTION_CREATE",
     "ESTIMATION_VIEW",
   ],
   ho_admin: [
     "REPORT_VIEW_ALL",
     "NOTIFICATION_VIEW",
-    "MANAGEMENT_INSTRUCTION_CREATE",
     "ESTIMATION_VIEW",
   ],
   gm_ho: [
@@ -449,6 +447,17 @@ export const ROLE_PERMISSION_CATALOG: Record<string, readonly PermissionKey[]> =
   ],
 } as const;
 
+// Decision 3 Dec 2026: only GM HO and SM HO issue management instructions. No override, admin role,
+// or System Admin can grant it; every server and client check goes through this helper.
+export const MANAGEMENT_INSTRUCTION_ROLES = ["gm_ho", "sm_ho"] as const;
+
+export function isManagementInstructionRole(user: { scope?: string | null; role?: string | null }): boolean {
+  return (
+    user.scope === "HO" &&
+    (MANAGEMENT_INSTRUCTION_ROLES as readonly string[]).includes((user.role || "").toLowerCase())
+  );
+}
+
 export function isPermissionInRoleCatalog(role: string, permission: PermissionKey): boolean {
   const catalog = ROLE_PERMISSION_CATALOG[role.toLowerCase()];
   if (!catalog) return false;
@@ -460,13 +469,11 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Partial<Record<PermissionK
   admin: {
     REPORT_VIEW_ALL: "ALLOW",
     NOTIFICATION_VIEW: "ALLOW",
-    MANAGEMENT_INSTRUCTION_CREATE: "ALLOW",
     ESTIMATION_VIEW: "ALLOW",
   },
   ho_admin: {
     REPORT_VIEW_ALL: "ALLOW",
     NOTIFICATION_VIEW: "ALLOW",
-    MANAGEMENT_INSTRUCTION_CREATE: "ALLOW",
     ESTIMATION_VIEW: "ALLOW",
   },
   gm_ho: {

@@ -1240,7 +1240,7 @@ export default function UserManagementPage() {
                         <span>DITOLAK (DENY): HO Monitoring Saja</span>
                       </div>
                       <p className="text-[11px] text-blue-800 dark:text-blue-300/80 mt-1">
-                        Hak akses dibatasi hanya untuk monitoring read-only. Hak pembuatan instruksi manajemen dinonaktifkan melalui override perizinan khusus (<code className="font-mono bg-blue-100 dark:bg-blue-900/60 px-1 py-0.5 rounded">MANAGEMENT_INSTRUCTION_CREATE = DENY</code>).
+                        Hak akses dibatasi hanya untuk monitoring read-only. Instruksi manajemen hanya dapat dibuat oleh GM HO dan SM HO, atau sedang dimatikan lewat override <code className="font-mono bg-blue-100 dark:bg-blue-900/60 px-1 py-0.5 rounded">MANAGEMENT_INSTRUCTION_CREATE = DENY</code>.
                       </p>
                     </div>
                   )

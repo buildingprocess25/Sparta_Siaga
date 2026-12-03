@@ -151,8 +151,8 @@ async function runTestSuite() {
       permission: "MANAGEMENT_INSTRUCTION_CREATE",
     });
     testAssert(
-      hoMgmtPerm.authorized === true,
-      "Admin HO has MANAGEMENT_INSTRUCTION_CREATE permission"
+      hoMgmtPerm.authorized === false,
+      "Admin HO is denied MANAGEMENT_INSTRUCTION_CREATE (GM/SM HO only)"
     );
 
     const hoApprovePerm = await checkUserPermission({

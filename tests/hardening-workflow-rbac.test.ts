@@ -137,8 +137,6 @@ test("System ADMIN is blocked from ALL operational permissions (Zero Operational
   const report = makeIncident({ status: "pending_confirmation" });
 
   for (const perm of OPERATIONAL_PERMISSIONS) {
-    if (perm === "MANAGEMENT_INSTRUCTION_CREATE") continue;
-
     const serverRes = await checkUserPermission({
       user: sysAdmin,
       permission: perm,
@@ -170,7 +168,6 @@ test("System ADMIN is blocked from ALL operational permissions (Zero Operational
     "REPORT_VIEW_ALL",
     "NOTIFICATION_VIEW",
     "ESTIMATION_VIEW",
-    "MANAGEMENT_INSTRUCTION_CREATE",
   ] as const) {
     const serverRes = await checkUserPermission({
       user: sysAdmin,
@@ -189,11 +186,41 @@ test("System ADMIN is blocked from ALL operational permissions (Zero Operational
   }
 
   assert.equal(canViewReport(sysAdmin, report), true);
-  assert.equal(canCreateManagementInstruction(sysAdmin), true);
+  assert.equal(canCreateManagementInstruction(sysAdmin), false);
 });
 
-test("HO roles (admin, ho_admin) allow MANAGEMENT_INSTRUCTION_CREATE on both server and client, and block operational actions", async () => {
-  for (const hoRole of ["admin", "ho_admin", "gm_ho", "sm_ho"] as const) {
+test("Only GM HO and SM HO may create management instructions, even with an ALLOW override", async () => {
+  const allowOverride = [{
+    id: "ov_mic", userId: "x", permissionKey: "MANAGEMENT_INSTRUCTION_CREATE", effect: "ALLOW",
+    scopeType: "ALL_BRANCHES", branchCode: null, reason: "uji", startsAt: null, expiresAt: null, revokedAt: null,
+  }] as any;
+  const cases = [
+    { role: "gm_ho", scope: "HO", allowed: true },
+    { role: "sm_ho", scope: "HO", allowed: true },
+    { role: "admin", scope: "HO", allowed: false },
+    { role: "ho_admin", scope: "HO", allowed: false },
+    { role: "bm", scope: "BRANCH", allowed: false },
+  ] as const;
+
+  for (const c of cases) {
+    const user = makeUser({
+      id: `usr_mic_${c.role}`,
+      role: c.role,
+      scope: c.scope,
+      branch: c.scope === "HO" ? null : "BANDUNG",
+      branchCode: c.scope === "HO" ? null : "BZ01",
+    });
+    const server = await checkUserPermission({ user, permission: "MANAGEMENT_INSTRUCTION_CREATE", report: makeIncident(), overrides: allowOverride });
+    assert.equal(server.authorized, c.allowed, `server ${c.role}`);
+    const client = checkClientPermission({ identity: { ...toIdentity(user), overrides: allowOverride } as any, permission: "MANAGEMENT_INSTRUCTION_CREATE", report: makeIncident() });
+    assert.equal(client.authorized, c.allowed, `client ${c.role}`);
+    assert.equal(canCreateManagementInstruction(user), c.allowed, `sync ${c.role}`);
+    assert.equal(ROLE_PERMISSION_CATALOG[c.role]?.includes("MANAGEMENT_INSTRUCTION_CREATE") ?? false, c.allowed, `catalog ${c.role}`);
+  }
+});
+
+test("HO roles block operational actions; GM/SM HO keep MANAGEMENT_INSTRUCTION_CREATE", async () => {
+  for (const hoRole of ["gm_ho", "sm_ho"] as const) {
     const hoUser = makeUser({
       id: `usr_${hoRole}`,
       role: hoRole,

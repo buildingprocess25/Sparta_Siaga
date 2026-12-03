@@ -19,6 +19,7 @@ import {
   isMonitoringPermission,
   getPermissionScopeRule,
   evaluateOverridePolicyCompliance,
+  isManagementInstructionRole,
 } from "@/types/permission";
 
 // In-memory cache for role permissions to prevent excessive DB queries
@@ -449,12 +450,21 @@ export async function checkUserPermission(params: CheckPermissionParams): Promis
   const contextBranch = cleanBranch(await canonicalBranchKey(targetBranch || effectiveBranchValue(report)));
   const userBranch = cleanBranch(await canonicalBranchKey(effectiveBranchValue(user)));
 
+  // Management instructions: GM/SM HO only, checked before System Admin and overrides so neither can widen it.
+  if (permission === "MANAGEMENT_INSTRUCTION_CREATE" && !isManagementInstructionRole(user)) {
+    return {
+      authorized: false,
+      source: "ROLE_PERMISSION",
+      reason: "Instruksi manajemen hanya dapat dibuat oleh GM HO atau SM HO.",
+    };
+  }
+
   // 0. HEAD OFFICE SCOPE ENFORCEMENT
   // HO users (HO Admin, GM HO, SM HO) have strictly read-only monitoring access across all branches.
   // They must not perform operational mutations or operational approvals (Section 4.F).
   if (user.scope === "HO" && isOperationalPermission(permission)) {
-    if (permission === "MANAGEMENT_INSTRUCTION_CREATE" && (user.role === "admin" || user.role === "ho_admin" || user.role === "gm_ho" || user.role === "sm_ho")) {
-      // Allowed for HO Admin, GM HO, SM HO
+    if (permission === "MANAGEMENT_INSTRUCTION_CREATE") {
+      // Role already checked above.
     } else {
       return {
         authorized: false,
@@ -468,7 +478,7 @@ export async function checkUserPermission(params: CheckPermissionParams): Promis
   // Admin SPARTA SIAGA is the super administrator for application administration.
   // Zero Operational Bypass: System Admin dilarang melakukan seluruh aksi operasional lapangan.
   if (user.systemRole === "ADMIN") {
-    if (isOperationalPermission(permission) && permission !== "MANAGEMENT_INSTRUCTION_CREATE") {
+    if (isOperationalPermission(permission)) {
       return {
         authorized: false,
         source: "SYSTEM_ADMIN",
@@ -715,13 +725,13 @@ export async function checkUserPermission(params: CheckPermissionParams): Promis
 
   // Management instruction
   if (permission === "MANAGEMENT_INSTRUCTION_CREATE") {
-    if (user.scope === "HO" && (user.role === "admin" || user.role === "ho_admin" || user.role === "gm_ho" || user.role === "sm_ho")) {
+    if (isManagementInstructionRole(user)) {
       return { authorized: true, source: "ROLE_PERMISSION" };
     }
     return {
       authorized: false,
       source: "ROLE_PERMISSION",
-      reason: "Hanya Pengguna Head Office (Admin/GM/SM HO) yang dapat membuat instruksi manajemen.",
+      reason: "Instruksi manajemen hanya dapat dibuat oleh GM HO atau SM HO.",
     };
   }
 

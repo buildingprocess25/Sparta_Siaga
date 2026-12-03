@@ -11,6 +11,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   isOperationalPermission,
   isMonitoringPermission,
+  isManagementInstructionRole,
 } from "@/types/permission";
 import { UserIdentity } from "./identity";
 import { IncidentRecord } from "@/types/incident";
@@ -40,6 +41,18 @@ export function checkClientPermission(params: ClientPermissionCheckParams): Clie
     };
   }
 
+  // Mirrors the server: GM/SM HO only, ahead of System Admin and overrides.
+  if (
+    permission === "MANAGEMENT_INSTRUCTION_CREATE" &&
+    !isManagementInstructionRole({ scope: identity.scope, role: identity.businessRole })
+  ) {
+    return {
+      authorized: false,
+      reason: "Instruksi manajemen hanya dapat dibuat oleh GM HO atau SM HO.",
+      scopeReason: "Khusus GM HO dan SM HO",
+    };
+  }
+
   const cleanBranch = (b?: string | null) => (b ? b.trim().toLowerCase() : "");
   const explicitTarget = cleanBranch(targetBranch);
   const useReportCodes = Boolean(!explicitTarget && identity.branchCode && report?.branchCode);
@@ -56,7 +69,7 @@ export function checkClientPermission(params: ClientPermissionCheckParams): Clie
   // Admin SPARTA SIAGA is the super administrator for application administration.
   // Zero Operational Bypass: System Admin cannot perform operational branch actions.
   if (identity.systemRole === "ADMIN") {
-    if (isOperationalPermission(permission) && permission !== "MANAGEMENT_INSTRUCTION_CREATE") {
+    if (isOperationalPermission(permission)) {
       return {
         authorized: false,
         reason: "System Administrator tidak berwenang melakukan aksi operasional lapangan.",
@@ -192,13 +205,7 @@ export function checkClientPermission(params: ClientPermissionCheckParams): Clie
 
   // Management instruction
   if (permission === "MANAGEMENT_INSTRUCTION_CREATE") {
-    if (
-      identity.scope === "HO" &&
-      (identity.businessRole === "admin" ||
-        identity.businessRole === "ho_admin" ||
-        identity.businessRole === "gm_ho" ||
-        identity.businessRole === "sm_ho")
-    ) {
+    if (isManagementInstructionRole({ scope: identity.scope, role: identity.businessRole })) {
       return {
         authorized: true,
         reason: "Izin membuat instruksi manajemen aktif.",
@@ -207,7 +214,7 @@ export function checkClientPermission(params: ClientPermissionCheckParams): Clie
     }
     return {
       authorized: false,
-      reason: "Instruksi manajemen hanya dapat dibuat oleh Pengguna Head Office (Admin/GM/SM HO).",
+      reason: "Instruksi manajemen hanya dapat dibuat oleh GM HO atau SM HO.",
       scopeReason: "Laporan ini berada di luar cakupan akses Anda.",
       isScopeViolation: true,
     };
