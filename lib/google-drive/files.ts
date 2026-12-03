@@ -3,7 +3,7 @@ import type { drive_v3 } from "googleapis";
 import { getDriveClient } from "./client";
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
-const folderCache = new Map<string, string>();
+const folderCache = new Map<string, Promise<string>>();
 
 function escapeQuery(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
@@ -18,35 +18,39 @@ export async function ensureDriveFolder(
   let parentId = rootFolderId;
   for (const segment of segments) {
     const cacheKey = `${parentId}/${segment}`;
-    const cached = folderCache.get(cacheKey);
-    if (cached) {
-      parentId = cached;
-      continue;
+    let pending = folderCache.get(cacheKey);
+    if (!pending) {
+      // Parallel uploads for one report share the lookup, so Drive never gets two folders with the same name.
+      pending = findOrCreateFolder(parentId, segment, drive);
+      folderCache.set(cacheKey, pending);
+      pending.catch(() => folderCache.delete(cacheKey));
     }
-    const found = await drive.files.list({
-      q: `'${escapeQuery(parentId)}' in parents and name = '${escapeQuery(segment)}' and mimeType = '${FOLDER_MIME}' and trashed = false`,
-      fields: "files(id)",
-      pageSize: 1,
-      supportsAllDrives: true,
-      includeItemsFromAllDrives: true,
-    });
-    let folderId = found.data.files?.[0]?.id ?? null;
-    if (!folderId) {
-      const created = await drive.files.create({
-        requestBody: { name: segment, mimeType: FOLDER_MIME, parents: [parentId] },
-        fields: "id",
-        supportsAllDrives: true,
-      });
-      folderId = created.data.id ?? null;
-    }
-    if (!folderId) throw new Error(`Google Drive did not return a folder id for "${segment}"`);
-    folderCache.set(cacheKey, folderId);
-    parentId = folderId;
+    parentId = await pending;
   }
   return parentId;
 }
 
-/** Uploads a private file (no sharing permission is ever created). */
+async function findOrCreateFolder(parentId: string, segment: string, drive: drive_v3.Drive): Promise<string> {
+  const found = await drive.files.list({
+    q: `'${escapeQuery(parentId)}' in parents and name = '${escapeQuery(segment)}' and mimeType = '${FOLDER_MIME}' and trashed = false`,
+    fields: "files(id)",
+    pageSize: 1,
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+  });
+  let folderId = found.data.files?.[0]?.id ?? null;
+  if (!folderId) {
+    const created = await drive.files.create({
+      requestBody: { name: segment, mimeType: FOLDER_MIME, parents: [parentId] },
+      fields: "id",
+      supportsAllDrives: true,
+    });
+    folderId = created.data.id ?? null;
+  }
+  if (!folderId) throw new Error(`Google Drive did not return a folder id for "${segment}"`);
+  return folderId;
+}
+
 export async function uploadDriveFile(
   params: { folderId: string; name: string; mimeType: string; buffer: Buffer },
   drive: drive_v3.Drive = getDriveClient()

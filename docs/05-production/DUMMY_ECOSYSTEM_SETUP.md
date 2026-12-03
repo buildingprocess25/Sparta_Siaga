@@ -25,6 +25,7 @@ Dokumen ini menjadi panduan resmi bagi DBA dan tim engineering untuk menyiapkan 
 
 Status provisioning server saat ini:
 - **Selesai:** Database `siaga_dummy` (owner `siaga_dummy_migrator`), role `siaga_dummy_migrator` & `siaga_dummy_app` (non-superuser, password unik, `LOGIN`), pembatasan `pg_hba.conf` yang mengizinkan kedua role dummy **hanya ke database `siaga_dummy` melalui `localhost`** dan menolak akses ke seluruh database lainnya (`siaga`, `postgres`, dll.), `02_configure_dummy_privileges.sql`, migration `001`–`017` (`17` migration terpasang, `38` tabel), dan `04_post_migration_grant_app_role.sql` (`siaga_dummy_app` tanpa hak `CREATE` dan read-only pada `sparta_schema_migrations`).
+- **Perlu dijalankan ulang:** bundle migrasi kini juga memuat `022_drive_file_registry.sql` (total `18` migration). Jalankan ulang bundle migrasi di `siaga_dummy` (Langkah 4A/4B): `001`–`017` otomatis di-skip setelah checksum terverifikasi, hanya `022` yang diterapkan. Hak DML `siaga_dummy_app` pada tabel baru `stored_files` mengikuti default privileges dari `02_configure_dummy_privileges.sql`.
 - **Langkah berikutnya:** Eksekusi manual offline SQL seeding bundle [siaga_dummy_seed.sql](../../database/dummy/bundles/siaga_dummy_seed.sql) melalui Beekeeper Studio atau `psql`, lalu verifikasi hasil seeding.
 
 ### Langkah 1–3 (Referensi Script Awal DBA — Sudah Dijalankan di Dokploy)
@@ -33,9 +34,9 @@ Status provisioning server saat ini:
 2. `psql -d siaga_dummy -f database/dummy/02_configure_dummy_privileges.sql`
 3. `psql -d siaga -f database/dummy/03_harden_actual_db_isolation.sql` + aturan `pg_hba.conf` yang membatasi `siaga_dummy_migrator` dan `siaga_dummy_app` **hanya ke database `siaga_dummy` melalui `localhost` (`127.0.0.1` / `::1`) dan menolak akses ke seluruh database lain (`siaga`, `postgres`, dll.)**, diikuti `SELECT pg_reload_conf();` (**jangan** jalankan `REVOKE CONNECT ON DATABASE siaga FROM PUBLIC` pada Production).
 
-### Langkah 4 — Generate & Verifikasi Offline SQL Migration Bundle (`001`–`017`)
+### Langkah 4 — Generate & Verifikasi Offline SQL Migration Bundle (`001`–`017` + `022`)
 
-Bundle SQL tunggal dihasilkan secara offline dari `loadMigrationFiles()` dan `DEFERRED_MIGRATIONS` ([migrate-production.mjs](../../scripts/migrate-production.mjs)). Konsistensi checksum lintas Windows dan Linux dijaga lewat `.gitattributes` (`text eol=lf` untuk `001`–`017` dan `database/dummy/bundles/*.sql`):
+Bundle SQL tunggal dihasilkan secara offline dari `loadMigrationFiles()` dan `DEFERRED_MIGRATIONS` ([migrate-production.mjs](../../scripts/migrate-production.mjs)). Nama file bundle tetap `..._001_to_017.sql`, tetapi isinya `18` migration (`001`–`017` dan `022_drive_file_registry.sql`). Konsistensi checksum lintas Windows dan Linux dijaga lewat `.gitattributes` (`text eol=lf` untuk file migration dan `database/dummy/bundles/*.sql`):
 - Lokasi bundle: [siaga_dummy_migrations_001_to_017.sql](../../database/dummy/bundles/siaga_dummy_migrations_001_to_017.sql)
 - Regenerasi / cek sinkronisasi checksum secara offline:
   ```bash
@@ -72,7 +73,7 @@ Bundle ini tidak menggunakan meta-command khusus `psql` (`\set`, `\if`, `\c`), s
 4. Setelah sukses, buka `database/dummy/04_post_migration_grant_app_role.sql` di koneksi yang sama (`siaga_dummy_migrator` @ `siaga_dummy`) lalu jalankan seluruh isi file.
 5. Verifikasi cepat hasil migrasi (bisa di Beekeeper maupun `psql`):
    ```sql
-   SELECT COUNT(*) AS applied_count FROM public.sparta_schema_migrations; -- harus 17
+   SELECT COUNT(*) AS applied_count FROM public.sparta_schema_migrations; -- harus 18
    SELECT name, LEFT(checksum, 12) AS sha_prefix, applied_at FROM public.sparta_schema_migrations ORDER BY name;
    SELECT has_table_privilege('siaga_dummy_app', 'public.sparta_schema_migrations', 'SELECT') AS app_can_select,
           has_table_privilege('siaga_dummy_app', 'public.sparta_schema_migrations', 'INSERT') AS app_can_insert,
@@ -96,7 +97,7 @@ Bundle SQL seeding tunggal dihasilkan secara offline dari [seed-dummy.ts](../../
   - Rotasi password hanya dilakukan secara eksplisit dengan `pnpm dummy:bundle:seed -- --rotate-passwords`.
 - Pengaman di dalam bundle:
   - Transaksi atomik tunggal `BEGIN;` diikuti langsung oleh `SET LOCAL ROLE siaga_dummy_migrator;` (sehingga dapat dijalankan langsung di Beekeeper menggunakan koneksi administrator existing pada `siaga_dummy` maupun langsung sebagai `siaga_dummy_migrator`) dan ditutup `COMMIT;`.
-  - Guard wajib sebelum perubahan data: memastikan `current_database() = 'siaga_dummy'`, `current_user = 'siaga_dummy_migrator'`, non-superuser, serta memverifikasi tepat 17 migration `001`–`017` dan checksum SHA-256 pada `public.sparta_schema_migrations`.
+  - Guard wajib sebelum perubahan data: memastikan `current_database() = 'siaga_dummy'`, `current_user = 'siaga_dummy_migrator'`, non-superuser, serta memverifikasi tepat 18 migration (`001`–`017` dan `022`) dan checksum SHA-256 pada `public.sparta_schema_migrations`. Karena itu bundle migrasi wajib dijalankan lebih dulu sebelum bundle seed.
   - Guard hash existing (`DO $sparta_seed_hash_guard$`): dalam mode non-rotasi, bila `public.users` sudah memiliki `password_hash` yang berbeda dari hash pada bundle SQL, eksekusi langsung dihentikan (`ROLLBACK`) dengan pesan error yang jelas.
   - Idempotent (`ON CONFLICT ... DO UPDATE`, mempertahankan `password_hash` existing lewat `COALESCE`) dan bebas `DELETE`/`TRUNCATE`/`DROP`.
   - Validasi integritas sebelum `COMMIT;` (memastikan tepat `30` toko `DMY001`–`DMY030` pada `8` cabang, `57` akun tanpa `System Admin` dengan `57` hash bcrypt unik, dan `50` `role_permissions`; jika meleset, seluruh transaksi otomatis `ROLLBACK`).
@@ -170,7 +171,7 @@ Hasil audit kode runtime `app/` dan `lib/`:
 
 | Kelompok Migration | Status di `siaga_dummy` | Kecukupan & Catatan Teknis |
 |---|---|---|
-| **`001`–`017`** | **Diterapkan** | Mencukupi seluruh tabel inti operasional SIAGA (`stores`, `users`, `incidents`, `notification_logs`, `report_instructions`, `estimations`, `report_estimation_routes`, `report_progress_updates`, `report_progress_photos`, `role_permissions`, `user_permission_overrides`, `permission_audit_logs`, `earthquake_events`, `report_distributions`, `report_completion_approvals`, `report_completion_approval_history`, `report_milestones`, `integration_api_keys`, `integration_sync_logs`, `facilities`, `facility_import_runs`, `facility_audit_logs`, `earthquake_source_events`, `earthquake_reconciliation_cases`, `incident_pic_history`, `incident_repair_links`, `earthquake_reconciliation_audit`, `incident_repair_link_history`, `user_sessions`, `system_settings`, `system_audit_logs`, `report_approval_outbox`, `earthquake_shakemaps`, `earthquake_facility_intensities`). |
+| **`001`–`017`, `022`** | **Diterapkan** (`022` setelah bundle migrasi dijalankan ulang) | Mencukupi seluruh tabel inti operasional SIAGA (`stores`, `users`, `incidents`, `notification_logs`, `report_instructions`, `estimations`, `report_estimation_routes`, `report_progress_updates`, `report_progress_photos`, `role_permissions`, `user_permission_overrides`, `permission_audit_logs`, `earthquake_events`, `report_distributions`, `report_completion_approvals`, `report_completion_approval_history`, `report_milestones`, `integration_api_keys`, `integration_sync_logs`, `facilities`, `facility_import_runs`, `facility_audit_logs`, `earthquake_source_events`, `earthquake_reconciliation_cases`, `incident_pic_history`, `incident_repair_links`, `earthquake_reconciliation_audit`, `incident_repair_link_history`, `user_sessions`, `system_settings`, `system_audit_logs`, `report_approval_outbox`, `earthquake_shakemaps`, `earthquake_facility_intensities`, dan `stored_files` dari `022`). |
 | **3 Tabel Runtime Non-Portal** (`user_push_subscriptions`, `push_event_deliveries`, `store_sync_history`) | **Disiapkan di `04_post_migration_grant_app_role.sql`** | Sebelumnya dibuat lazy via `CREATE TABLE IF NOT EXISTS` di runtime; dibuat eksplisit saat provisioning agar role non-DDL `siaga_dummy_app` tidak gagal atau perlu hak `CREATE`. |
 | **`018_user_sync_metadata_and_sso_status.sql`** | **Deferred** | Kolom `sso_status`, `secondary_branches`, `multi_roles`, `sync_metadata` hanya dipakai oleh jalur Portal SSO/sync (`lib/sso-service.ts`, `lib/user-sync-service.ts`, `lib/auth.ts`). `lib/user-db.ts` membaca `row.sso_status` dengan aman (`!== undefined ? ... : null`) dan `quick-login` mengecek kolom via `information_schema.columns`. |
 | **`020_sparta_user_provisioning_stage.sql`** | **Deferred** | Tabel `sparta_provisioning_state` & kolom `last_provisioned_at` / `pending_portal_branch` hanya dipakai oleh `lib/sparta-provisioning.ts` saat endpoint provisioning Portal diaktifkan. `lib/user-db.ts` membaca dengan aman sebagai `null`. |
@@ -183,7 +184,7 @@ Hasil audit kode runtime `app/` dan `lib/`:
 ## 4. Master Data Dummy & Persiapan Tahap Berikutnya
 
 - **Fixture tunggal:** [stores-dummy.csv](../../data/dummy/stores-dummy.csv) & [dummy-master-fixture.ts](../../lib/dummy/dummy-master-fixture.ts) — 8 cabang, 30 toko (`DMY001`–`DMY030`), 57 akun (`7` role cabang × `8` cabang + `1` `dummy.ho.admin` bukan `System Admin`).
-- **Referensi Google Drive (`sparta-engineering`):** `sparta-engineering/lib/google-drive/client.ts`, `cdn-client.ts`, `hierarchy-policy.ts`, `lib/storage/drive-photo-service.ts`, dan `lib/reports/drive-pdf-service.ts` — memakai konfigurasi Google OAuth existing yang sama, dengan pemisahan total `rootFolderId` antara SIAGA aktual dan SIAGA dummy.
+- **Google Drive:** lihat Bagian 6A. Root dummy wajib terpisah dari root Production `DOKUMEN SPARTA`.
 - **Spreadsheet master toko:** ID `1wvweYqTkS4PA1WKXARRn-vubv7qn6lqISHiSdKSZKcg`, GID `1609640061` (diimplementasikan di tahap integrasi selanjutnya).
 - **Master foto existing toko:** Ditunda sampai proses download & upload selesai.
 
@@ -234,6 +235,20 @@ Hasil audit kode runtime `app/` dan `lib/`:
 | `SPARTA_DUMMY_JWT_SECRET` | Ya (runtime, >= 32 karakter) | `<RANDOM_DUMMY_JWT_SECRET_MIN_32_CHARS>` | Secret JWT & enkripsi token AES-256-GCM dummy; dilarang sama dengan `JWT_SECRET` aktual. |
 | `SPARTA_DUMMY_PRIVATE_STORAGE_ROOT` | Ya (runtime, path absolut) | `/app/storage-dummy` | Volume penyimpanan foto/dokumen dummy terpisah; dilarang tumpang tindih dengan `/app/storage`. |
 | `SPARTA_AUTONOMOUS_WORKER_ENABLED` | Ya (harus `false`) | `false` | Startup (`supervise-web-worker.mjs`) dan healthcheck (`health-combined.mjs`) menolak keras jika bernilai `true` pada mode dummy. |
+
+### 6A. Google Drive pada Ekosistem Dummy
+
+Production menyimpan file laporan di root bersama `DOKUMEN SPARTA` (dipakai juga oleh modul SPARTA lain) dengan struktur `<CABANG>/SIAGA/<No. Laporan> - <Nama Lokasi>/{01 Pemeriksaan, 02 Kesiapan Kerja, 03 Progres, 04 Milestone}` dan `<No. Laporan> - Laporan Final.pdf` di folder laporan.
+
+Kedelapan cabang dummy (`BANJARMASIN`, `BATAM`, `CIANJUR`, `GORONTALO`, `LOMBOK`, `MANADO`, `PALEMBANG`, `SIDOARJO`) adalah nama cabang asli yang sudah ada sebagai folder di `DOKUMEN SPARTA`. Karena itu:
+
+| Variabel | Nilai untuk Dummy | Keterangan |
+|---|---|---|
+| `GOOGLE_DRIVE_ROOT_FOLDER_ID_DUMMY` | Kosong (disarankan di tahap awal) atau ID folder `SIAGA PENGUJIAN` | Kosong: file dummy tetap di volume `/app/storage-dummy` (status `PENDING`/lokal). Bila diisi, folder harus berada **di luar** `DOKUMEN SPARTA`, bukan folder cabang atau subfolder root Production. |
+| `GOOGLE_DRIVE_ROOT_FOLDER_ID` | Jangan diisi | Root Production tidak pernah dipakai dummy. `getDriveConfig()` menolak Drive bila root dummy sama dengan root ini. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REFRESH_TOKEN` | Kosong, kecuali Drive dummy memang diaktifkan | Refresh token akun Google perusahaan memberi akses tulis ke seluruh Drive perusahaan. Bila Drive dummy diaktifkan, sebaiknya gunakan akun Google terpisah. |
+
+Guard kode hanya membandingkan ID root, sehingga tidak dapat mendeteksi root dummy yang diisi dengan ID folder cabang asli. Penempatan root dummy di luar `DOKUMEN SPARTA` adalah pengaman utamanya.
 
 > **Validasi Fail-Closed Otomatis (`lib/runtime-env-consistency.mjs`):** `next.config.mjs`, `lib/runtime-config.ts`, `instrumentation.ts`, `scripts/supervise-web-worker.mjs`, dan `scripts/health-combined.mjs` langsung menolak startup (`exit 1`) bila `SPARTA_ENVIRONMENT`/`APP_ENV` bertentangan dengan `NEXT_PUBLIC_SPARTA_ENVIRONMENT`, bila `SPARTA_APP_BASE_PATH` berbeda atau parsial terhadap `NEXT_PUBLIC_APP_BASE_PATH`, bila actual dipaksa memakai `/pengujian`, atau bila `SPARTA_AUTONOMOUS_WORKER_ENABLED=true` pada mode dummy.
 
