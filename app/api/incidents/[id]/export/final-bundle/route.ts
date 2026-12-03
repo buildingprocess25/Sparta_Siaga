@@ -3,10 +3,9 @@ import { getSessionUser } from "@/lib/auth";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
 import { dbGetIncidentById } from "@/lib/incident-db";
 import { getMilestones } from "@/lib/milestone-service";
-import { generateFinalReportPdf, generateInitialReportPdf } from "@/lib/pdf-generator";
+import { generateFinalReportPdf, generateInitialReportPdf, type ReportPdfPhoto } from "@/lib/pdf-generator";
 import { getMilestoneDocumentFile } from "@/lib/milestone-storage";
 import { getInspectionPhotoFile } from "@/lib/inspection-storage";
-import { appendInspectionEvidencePages, PdfEvidencePhoto } from "@/lib/pdf-evidence-appendix";
 import { createZipArchive, ZipFileInput } from "@/lib/zip-bundle";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -45,8 +44,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     const filesToZip: ZipFileInput[] = [];
 
     // 1. Generate & Add Final PDF (with embedded evidence appendix)
-    const baseFinalPdf = generateFinalReportPdf(report, milestones);
-    const evidencePhotos: PdfEvidencePhoto[] = [];
+    const evidencePhotos: ReportPdfPhoto[] = [];
     const photoIds = new Set<string>();
 
     // Initial photos
@@ -146,14 +144,14 @@ export async function GET(request: Request, { params }: RouteContext) {
       }
     }
 
-    const finalPdf = await appendInspectionEvidencePages(baseFinalPdf, evidencePhotos);
+    const finalPdf = await generateFinalReportPdf(report, milestones, evidencePhotos);
     filesToZip.unshift({
       filename: `SPARTA_Laporan_Final_${id}.pdf`,
       buffer: finalPdf,
     });
 
     // 2. Add Initial Report PDF
-    const initialPdf = generateInitialReportPdf(report);
+    const initialPdf = await generateInitialReportPdf(report);
     filesToZip.push({
       filename: `SPARTA_Laporan_Awal_${id}.pdf`,
       buffer: initialPdf,

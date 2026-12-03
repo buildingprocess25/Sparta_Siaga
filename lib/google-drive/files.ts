@@ -1,0 +1,71 @@
+import { Readable } from "node:stream";
+import type { drive_v3 } from "googleapis";
+import { getDriveClient } from "./client";
+
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const folderCache = new Map<string, string>();
+
+function escapeQuery(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+/** Finds or creates each folder in `segments` under `rootFolderId`; returns the last folder's id. */
+export async function ensureDriveFolder(
+  rootFolderId: string,
+  segments: string[],
+  drive: drive_v3.Drive = getDriveClient()
+): Promise<string> {
+  let parentId = rootFolderId;
+  for (const segment of segments) {
+    const cacheKey = `${parentId}/${segment}`;
+    const cached = folderCache.get(cacheKey);
+    if (cached) {
+      parentId = cached;
+      continue;
+    }
+    const found = await drive.files.list({
+      q: `'${escapeQuery(parentId)}' in parents and name = '${escapeQuery(segment)}' and mimeType = '${FOLDER_MIME}' and trashed = false`,
+      fields: "files(id)",
+      pageSize: 1,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+    let folderId = found.data.files?.[0]?.id ?? null;
+    if (!folderId) {
+      const created = await drive.files.create({
+        requestBody: { name: segment, mimeType: FOLDER_MIME, parents: [parentId] },
+        fields: "id",
+        supportsAllDrives: true,
+      });
+      folderId = created.data.id ?? null;
+    }
+    if (!folderId) throw new Error(`Google Drive did not return a folder id for "${segment}"`);
+    folderCache.set(cacheKey, folderId);
+    parentId = folderId;
+  }
+  return parentId;
+}
+
+/** Uploads a private file (no sharing permission is ever created). */
+export async function uploadDriveFile(
+  params: { folderId: string; name: string; mimeType: string; buffer: Buffer },
+  drive: drive_v3.Drive = getDriveClient()
+): Promise<{ fileId: string; size: number }> {
+  const created = await drive.files.create({
+    requestBody: { name: params.name, parents: [params.folderId], mimeType: params.mimeType },
+    media: { mimeType: params.mimeType, body: Readable.from(params.buffer) },
+    fields: "id,size",
+    supportsAllDrives: true,
+  });
+  const fileId = created.data.id;
+  if (!fileId) throw new Error("Google Drive did not return a file id");
+  return { fileId, size: Number(created.data.size ?? params.buffer.length) };
+}
+
+export async function downloadDriveFile(fileId: string, drive: drive_v3.Drive = getDriveClient()): Promise<Buffer> {
+  const res = await drive.files.get(
+    { fileId, alt: "media", supportsAllDrives: true },
+    { responseType: "arraybuffer" }
+  );
+  return Buffer.from(res.data as ArrayBuffer);
+}

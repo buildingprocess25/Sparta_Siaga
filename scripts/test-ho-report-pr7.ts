@@ -12,7 +12,6 @@ import { canViewReport } from "../lib/report-permissions";
 import { isEvidencePhotoLinked } from "../lib/inspection-photo-access";
 import { getHoAttentionReasons, getReportTarget, isFinalPdfAvailable } from "../lib/ho-report-monitoring";
 import { generateMonitoringReportPdf } from "../lib/pdf-generator";
-import { appendInspectionEvidencePages } from "../lib/pdf-evidence-appendix";
 import { HoReportMonitoring } from "../components/reports/ho-report-monitoring";
 
 const reportA: IncidentRecord = {
@@ -66,14 +65,12 @@ assert.ok(html.includes("Toko Contoh Bandung"), "Table rows rendered");
 assert.ok(html.includes("Toko Contoh Jakarta"), "Second branch visible to HO");
 assert.ok(!html.includes("Update Progress"), "HO has no progress action in monitoring");
 assert.ok(!html.includes("Buat Laporan"), "HO has no report creation action");
-const pdf = generateMonitoringReportPdf(reportB);
-assert.ok(pdf.subarray(0, 8).toString("latin1").startsWith("%PDF-1.4"), "PDF header");
-assert.ok(pdf.toString("latin1").includes("BUKAN DOKUMEN FINAL"), "Monitoring PDF must be non-final");
-assert.ok(pdf.toString("latin1").includes("TCK-B"), "Actual maintenance ticket must appear");
+// Content streams are compressed by pdf-lib; wording is covered by tests/report-pdf-layout.test.ts.
+const pdf = await generateMonitoringReportPdf(reportB);
+assert.ok(pdf.subarray(0, 5).toString("latin1") === "%PDF-", "PDF header");
 const samplePhoto = await sharp({
   create: { width: 64, height: 48, channels: 3, background: { r: 35, g: 65, b: 95 } },
 }).png().toBuffer();
-const pdfWithEvidence = await appendInspectionEvidencePages(pdf, [{ buffer: samplePhoto }]);
-assert.ok(pdfWithEvidence.length > pdf.length, "Photo appendix increases PDF length");
-assert.ok(pdfWithEvidence.toString("latin1").includes("/Count 2"), "PDF document has evidence page");
+const pdfWithEvidence = await generateMonitoringReportPdf(reportB, [{ buffer: samplePhoto, label: "Foto" }]);
+assert.ok(pdfWithEvidence.length > pdf.length, "Embedded photo increases PDF length");
 console.log("HO PR #7 smoke tests PASS (render, tabs, status, PDF, photo appendix and branch/photo rules)");

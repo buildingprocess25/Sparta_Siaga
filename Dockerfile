@@ -164,6 +164,7 @@ COPY --from=builder /app/scripts/migrate-production.mjs ./scripts/migrate-produc
 COPY --from=builder /app/scripts/worker-daemon.ts ./scripts/worker-daemon.ts
 COPY --from=builder /app/scripts/supervise-web-worker.mjs ./scripts/supervise-web-worker.mjs
 COPY --from=builder /app/scripts/health-combined.mjs ./scripts/health-combined.mjs
+COPY --from=builder /app/scripts/migrate-storage-to-drive.ts ./scripts/migrate-storage-to-drive.ts
 COPY --from=builder /app/package.json ./package.json
 
 # Guarantee zero dummy bundles, credentials, or actual uploads leak into final image,

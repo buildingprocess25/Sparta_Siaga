@@ -307,6 +307,17 @@ export async function runAutonomousDisasterCycle(): Promise<void> {
       console.warn('[Autonomous Daemon] Warning evaluating report lifecycles:', lifecycleErr);
     }
 
+    // 6. Upload report files that stayed on the volume while Google Drive was unavailable.
+    try {
+      const { syncPendingFiles } = await import('./storage/stored-file-service');
+      const sync = await syncPendingFiles();
+      if (sync.synced || sync.failed) {
+        console.log(`[Autonomous Daemon] Google Drive sync: ${sync.synced} terunggah, ${sync.failed} gagal.`);
+      }
+    } catch (syncErr) {
+      console.warn('[Autonomous Daemon] Warning syncing pending files to Google Drive:', syncErr);
+    }
+
     const elapsed = Date.now() - cycleStart;
     lastCycleHealth.lastCycleFinished = new Date().toISOString();
     lastCycleHealth.lastCycleDurationMs = elapsed;

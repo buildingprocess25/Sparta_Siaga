@@ -40,7 +40,9 @@ export async function GET(request: Request, { params }: RouteContext) {
       targetEndpoint = `/api/incidents/${encodeURIComponent(id)}/export/monitoring-pdf`;
     }
 
-    return NextResponse.redirect(new URL(withAppBasePath(targetEndpoint), request.url), 307);
+    // Relative Location: behind the Dokploy proxy request.url can carry the container's internal host,
+    // which the browser cannot open.
+    return new Response(null, { status: 307, headers: { Location: withAppBasePath(targetEndpoint) } });
   } catch (err) {
     console.error("[GET /api/incidents/:id/export/pdf]", err);
     return NextResponse.json({ error: "Gagal mengalihkan ke dokumen PDF." }, { status: 500 });

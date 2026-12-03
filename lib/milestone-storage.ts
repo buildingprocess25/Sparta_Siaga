@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { storeFile, readStoredFile } from "@/lib/storage/stored-file-service";
 import path from "path";
 import { getPrivateStoragePaths } from "./storage-config";
 
@@ -93,6 +94,7 @@ export async function saveMilestoneDocument(
   const diskPath = path.join(storageDir, storageKey);
 
   await fs.writeFile(diskPath, buffer);
+  await storeFile({ category: "milestone", storageKey, reportId, buffer, mimeType, originalName: originalFilename ?? null, localPath: diskPath });
 
   const cleanFilename = originalFilename
     ? path.basename(originalFilename).replace(/[^a-zA-Z0-9._-]/g, "_")
@@ -123,6 +125,18 @@ export async function getMilestoneDocumentFile(
     storageKey.includes("\\")
   ) {
     return null;
+  }
+
+  const fromRegistry = await readStoredFile(storageKey).catch(() => null);
+  if (fromRegistry) {
+    const registryExt = path.extname(storageKey).toLowerCase();
+    return {
+      buffer: fromRegistry,
+      mimeType:
+        registryExt === ".pdf" ? "application/pdf" : registryExt === ".png" ? "image/png" : registryExt === ".webp" ? "image/webp" : "image/jpeg",
+      fileName: storageKey,
+      fileSize: fromRegistry.length,
+    };
   }
 
   const storageDir = getMilestoneStorageDir();

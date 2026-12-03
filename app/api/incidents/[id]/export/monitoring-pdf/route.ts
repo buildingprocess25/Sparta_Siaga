@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { dbGetIncidentById } from "@/lib/incident-db";
-import { generateMonitoringReportPdf } from "@/lib/pdf-generator";
+import { generateMonitoringReportPdf, type ReportPdfPhoto } from "@/lib/pdf-generator";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
-import { appendInspectionEvidencePages } from "@/lib/pdf-evidence-appendix";
 import { getInspectionPhotoFile } from "@/lib/inspection-storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -37,7 +36,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     const evidencePrefix =
       "/api/incidents/" + encodeURIComponent(id) + "/inspection/evidence/";
     const photoIds = new Set<string>();
-    const evidence: Array<{ buffer: Buffer }> = [];
+    const evidence: ReportPdfPhoto[] = [];
 
     for (const url of photoCandidates) {
       if (evidence.length >= 6) break;
@@ -53,16 +52,14 @@ export async function GET(request: Request, { params }: RouteContext) {
         continue;
       }
       const photo = await getInspectionPhotoFile(key);
-      if (photo) {
-        photoIds.add(key);
-        evidence.push({ buffer: photo.buffer });
-      }
+      photoIds.add(key);
+      const label = `Foto pemeriksaan #${evidence.length + 1}`;
+      evidence.push(photo
+        ? { buffer: photo.buffer, label }
+        : { buffer: null, label, failReason: "Foto tidak ditemukan di penyimpanan" });
     }
 
-    const pdfBuffer = await appendInspectionEvidencePages(
-      generateMonitoringReportPdf(report),
-      evidence
-    );
+    const pdfBuffer = await generateMonitoringReportPdf(report, evidence);
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

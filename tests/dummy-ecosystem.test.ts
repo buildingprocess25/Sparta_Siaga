@@ -820,7 +820,7 @@ test("generate-migration-bundle menghasilkan SQL bundle offline 001..017 yang de
   const allMigrations = await loadMigrationFiles();
   const { eligible, deferred } = selectEligibleDummyMigrations(allMigrations);
 
-  assert.equal(eligible.length, 17);
+  assert.equal(eligible.length, 18);
   assert.deepEqual(
     deferred.map((m) => m.name),
     [
@@ -836,7 +836,7 @@ test("generate-migration-bundle menghasilkan SQL bundle offline 001..017 yang de
   const { sql } = buildDummyMigrationBundleSql(allMigrations);
   const report = validateBundleSqlOffline(sql, allMigrations);
 
-  assert.equal(report.eligibleCount, 17);
+  assert.equal(report.eligibleCount, 18);
   assert.equal(report.deferredExcludedCount, 3);
 
   // Pastikan bundle pada disk sinkron byte-per-byte dengan generator
@@ -873,9 +873,9 @@ test("generate-seed-bundle menghasilkan SQL seeding idempotent, tervalidasi offl
   assert.equal(report.branchesCount, 8);
   assert.equal(report.storesCount, 30);
   assert.equal(report.accountsCount, 57);
-  assert.equal(report.rolePermissionsCount, 50);
+  assert.equal(report.rolePermissionsCount, 52);
   assert.equal(report.distinctBcryptHashesCount, 57);
-  assert.equal(report.eligibleMigrationsCheckedCount, 17);
+  assert.equal(report.eligibleMigrationsCheckedCount, 18);
 
   // Pastikan plaintext password tidak pernah ada di SQL dan setiap hash cocok dengan password-nya
   for (const cred of credentials) {
@@ -1124,7 +1124,7 @@ test("check-dummy-isolation juga memverifikasi isolasi role migrator ke semua da
 test("migration 001..017 dan bundle SQL konsisten LF tanpa CRLF serta tercakup .gitattributes", async () => {
   const allMigrations = await loadMigrationFiles();
   const { eligible } = selectEligibleDummyMigrations(allMigrations);
-  assert.equal(eligible.length, 17);
+  assert.equal(eligible.length, 18);
 
   for (const mig of eligible) {
     assert.equal(

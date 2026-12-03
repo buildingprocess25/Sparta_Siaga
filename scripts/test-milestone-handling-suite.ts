@@ -771,15 +771,15 @@ async function runSuite() {
     const milestonesList = await getMilestones(testIdToko);
 
     // Initial PDF
-    const initialPdf = generateInitialReportPdf(reportObj);
-    const isInitialValid = initialPdf.toString("ascii", 0, 8).startsWith("%PDF-1.4");
+    const initialPdf = await generateInitialReportPdf(reportObj);
+    const isInitialValid = initialPdf.toString("ascii", 0, 5) === "%PDF-";
 
     // Final PDF
-    const finalPdf = generateFinalReportPdf(reportObj, milestonesList);
-    const isFinalValid = finalPdf.toString("ascii", 0, 8).startsWith("%PDF-1.4");
+    const finalPdf = await generateFinalReportPdf(reportObj, milestonesList);
+    const isFinalValid = finalPdf.toString("ascii", 0, 5) === "%PDF-";
 
     if (isInitialValid && isFinalValid && initialPdf.length > 500 && finalPdf.length > 500) {
-      recordTest(16, "PDF Laporan Awal dan Final berhasil dibuat dan valid", "PASS", `Initial PDF: ${initialPdf.length} bytes, Final PDF: ${finalPdf.length} bytes, Magic: %PDF-1.4.`);
+      recordTest(16, "PDF Laporan Awal dan Final berhasil dibuat dan valid", "PASS", `Initial PDF: ${initialPdf.length} bytes, Final PDF: ${finalPdf.length} bytes, Magic: %PDF-.`);
     } else {
       recordTest(16, "PDF Laporan Awal dan Final berhasil dibuat dan valid", "FAIL", `InitialValid: ${isInitialValid}, FinalValid: ${isFinalValid}`);
     }
