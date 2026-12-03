@@ -223,6 +223,21 @@ async function runPackagingVerification() {
     },
   ];
 
+  // Every file the runner stage copies from the builder must survive .dockerignore,
+  // otherwise `docker build` fails with "not found" (PR #16 deploy failure).
+  const runnerCopySource = fs.readFileSync('Dockerfile', 'utf8');
+  for (const match of runnerCopySource.matchAll(/^COPY --from=builder (?:--chown=\S+ )?\/app\/(\S+)\s/gm)) {
+    const source = match[1];
+    if (source.startsWith('.next') || !/\.[a-z]+$/i.test(source)) continue;
+    testCases.push({
+      id: `PKG-COPY-${source}`,
+      category: 'DOCKERFILE_COPY',
+      target: source,
+      expectedInPackage: true,
+      reason: 'Dockerfile copies this file from the builder stage',
+    });
+  }
+
   let passCount = 0;
   let failCount = 0;
 
