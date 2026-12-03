@@ -92,7 +92,7 @@ export function StoreVerificationModal({
 
   // Real file uploads
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [filePreviews, setFilePreviews] = useState<{ name: string; size: number; url: string }[]>([]);
+  const [filePreviews, setFilePreviews] = useState<{ name: string; size: number; url: string; caption: string }[]>([]);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
 
   // Branch Manager approval states
@@ -180,6 +180,7 @@ export function StoreVerificationModal({
       name: file.name,
       size: file.size,
       url: URL.createObjectURL(file),
+      caption: "",
     }));
     setFilePreviews((prev) => [...prev, ...newPreviews]);
     setSubmitError(null);
@@ -232,6 +233,8 @@ export function StoreVerificationModal({
       selectedFiles.forEach((file) => {
         formData.append("photos", file);
       });
+      // Same order as the files; an empty caption falls back to "Pemeriksaan Fisik Cabang #n" in the PDF.
+      formData.append("photo_captions", JSON.stringify(filePreviews.map((p) => p.caption.trim())));
 
       const res = await fetch(withAppBasePath(`/api/incidents/${incident.id}/confirm`), {
         method: "POST",
@@ -487,20 +490,25 @@ export function StoreVerificationModal({
                     Bukti Foto Pemeriksaan ({incident.verification.photos.length}):
                   </span>
                   <div className="grid grid-cols-3 gap-2">
-                    {incident.verification.photos.map((url, idx) => (
-                      <a
-                        key={idx}
-                        href={withAppBasePath(url)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="group relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-video bg-slate-100 dark:bg-slate-800 flex items-center justify-center hover:opacity-90 transition-opacity"
-                      >
-                        <img src={withAppBasePath(url)} alt={`Bukti ${idx + 1}`} className="w-full h-full object-cover" />
-                        <span className="absolute bottom-1 right-1 p-1 rounded-md bg-slate-900/70 text-white opacity-0 group-hover:opacity-100 transition-opacity text-[10px]">
-                          <ExternalLink className="w-3 h-3" />
-                        </span>
-                      </a>
-                    ))}
+                    {incident.verification.photos.map((url, idx) => {
+                      const caption = incident.verification?.evidenceDetails?.find((ev) => ev.photoUrl === url)?.caption;
+                      return (
+                        <div key={idx} className="space-y-1">
+                          <a
+                            href={withAppBasePath(url)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="group relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-video bg-slate-100 dark:bg-slate-800 flex items-center justify-center hover:opacity-90 transition-opacity"
+                          >
+                            <img src={withAppBasePath(url)} alt={caption || `Bukti ${idx + 1}`} className="w-full h-full object-cover" />
+                            <span className="absolute bottom-1 right-1 p-1 rounded-md bg-slate-900/70 text-white opacity-0 group-hover:opacity-100 transition-opacity text-[10px]">
+                              <ExternalLink className="w-3 h-3" />
+                            </span>
+                          </a>
+                          {caption && <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-300 line-clamp-2">{caption}</p>}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -991,12 +999,10 @@ export function StoreVerificationModal({
 
               {/* Previews */}
               {filePreviews.length > 0 && (
-                <div className="grid grid-cols-3 gap-2 pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                   {filePreviews.map((preview, idx) => (
-                    <div
-                      key={idx}
-                      className="relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-video bg-slate-100 dark:bg-slate-800 group"
-                    >
+                    <div key={idx} className="space-y-1">
+                    <div className="relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-video bg-slate-100 dark:bg-slate-800 group">
                       <img src={preview.url} alt={preview.name} className="w-full h-full object-cover" />
                       <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-1">
                         <button
@@ -1010,6 +1016,19 @@ export function StoreVerificationModal({
                       <div className="absolute bottom-0 inset-x-0 bg-slate-950/70 px-1 py-0.5 text-[9px] text-white truncate font-mono">
                         {(preview.size / 1024).toFixed(0)} KB
                       </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={preview.caption}
+                      maxLength={120}
+                      onChange={(e) => {
+                        const caption = e.target.value;
+                        setFilePreviews((prev) => prev.map((p, i) => (i === idx ? { ...p, caption } : p)));
+                      }}
+                      placeholder="Keterangan, mis. Plafon gudang retak"
+                      aria-label={`Keterangan foto ${idx + 1}`}
+                      className="w-full h-8 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-[11px] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
                     </div>
                   ))}
                 </div>
@@ -1082,7 +1101,7 @@ export function StoreVerificationModal({
         onClose={() => setIsCameraModalOpen(false)}
         onCapture={(file, previewUrl) => {
           setSelectedFiles((prev) => [...prev, file]);
-          setFilePreviews((prev) => [...prev, { name: file.name, size: file.size, url: previewUrl }]);
+          setFilePreviews((prev) => [...prev, { name: file.name, size: file.size, url: previewUrl, caption: "" }]);
           setSubmitError(null);
           setIsCameraModalOpen(false);
         }}

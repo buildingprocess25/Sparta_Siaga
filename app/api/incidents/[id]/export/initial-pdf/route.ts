@@ -1,3 +1,4 @@
+import { loadExistingPhotosForPdf } from "@/lib/store-existing-photos/photo-loader";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
@@ -122,7 +123,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       }
     }
 
-    const pdfBuffer = await generateInitialReportPdf(report, evidence);
+    const pdfBuffer = await generateInitialReportPdf(report, evidence, await loadExistingPhotosForPdf(report));
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

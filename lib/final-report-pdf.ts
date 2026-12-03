@@ -1,3 +1,4 @@
+import { loadExistingPhotosForPdf } from "@/lib/store-existing-photos/photo-loader";
 import fs from "fs/promises";
 import path from "path";
 import type { IncidentRecord, MilestoneRecord } from "@/types/incident";
@@ -72,7 +73,7 @@ export async function collectFinalReportPhotos(report: IncidentRecord, milestone
 
 export async function buildFinalReportPdf(report: IncidentRecord, milestones?: MilestoneRecord[]): Promise<Buffer> {
   const list = milestones ?? (await getMilestones(report.id));
-  return generateFinalReportPdf(report, list, await collectFinalReportPhotos(report, list));
+  return generateFinalReportPdf(report, list, await collectFinalReportPhotos(report, list), await loadExistingPhotosForPdf(report));
 }
 
 /**
