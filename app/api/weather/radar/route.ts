@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 import { getExternalApiConfig } from "@/lib/runtime-config";
 
 let cachedRadar: {
@@ -10,7 +11,12 @@ let cachedRadar: {
 let lastFetchTime = 0;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache
 
-export async function GET() {
+export async function GET(request: Request) {
+  const sessionUser = await getSessionUser(request);
+  if (!sessionUser) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const now = Date.now();
   if (cachedRadar && now - lastFetchTime < CACHE_TTL_MS) {
     return NextResponse.json({ ...cachedRadar, cached: true });

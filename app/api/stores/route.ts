@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 import { Store } from "@/types/store";
 import fs from "fs/promises";
 import path from "path";
@@ -33,6 +34,11 @@ function parseCSVLine(text: string): string[] {
 }
 
 export async function GET(request: Request) {
+  const sessionUser = await getSessionUser(request);
+  if (!sessionUser) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { searchParams } = new URL(request.url);
   const forceRefresh = searchParams.get("refresh") === "true";
   const branchFilter = searchParams.get("branch");
