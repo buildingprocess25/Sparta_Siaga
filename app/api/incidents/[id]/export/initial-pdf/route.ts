@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
 import { dbGetIncidentById } from "@/lib/incident-db";
-import { generateInitialReportPdf } from "@/lib/pdf-generator";
-import { appendInspectionEvidencePages } from "@/lib/pdf-evidence-appendix";
+import { generateInitialReportPdf, type ReportPdfPhoto } from "@/lib/pdf-generator";
 import { getInspectionPhotoFile } from "@/lib/inspection-storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -87,7 +86,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       "/api/incidents/" + encodeURIComponent(id) + "/inspection/evidence/";
     const sanitizedReportId = id.replace(/[^a-zA-Z0-9_-]/g, "_");
     const photoIds = new Set<string>();
-    const evidence: Array<{ buffer: Buffer; label?: string; subtitle?: string }> = [];
+    const evidence: ReportPdfPhoto[] = [];
 
     for (const item of photoItems) {
       if (evidence.length >= 15) break;
@@ -106,10 +105,10 @@ export async function GET(request: Request, { params }: RouteContext) {
           continue;
         }
         const photo = await getInspectionPhotoFile(key);
-        if (photo) {
-          photoIds.add(key);
-          evidence.push({ buffer: photo.buffer, label: item.label, subtitle: item.subtitle });
-        }
+        photoIds.add(key);
+        evidence.push(photo
+          ? { buffer: photo.buffer, label: item.label, subtitle: item.subtitle }
+          : { buffer: null, label: item.label, subtitle: item.subtitle, failReason: "Foto tidak ditemukan di penyimpanan" });
       } else if (url.startsWith("data:image/")) {
         const parts = url.split(",");
         if (parts[1]) {
@@ -123,10 +122,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       }
     }
 
-    const pdfBuffer = await appendInspectionEvidencePages(
-      generateInitialReportPdf(report),
-      evidence
-    );
+    const pdfBuffer = await generateInitialReportPdf(report, evidence);
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

@@ -387,9 +387,9 @@ export function buildDummySeedBundleSql(
 ): string {
   const rotatePasswords = Boolean(options?.rotatePasswords);
 
-  if (eligibleMigrations.length !== 17) {
+  if (eligibleMigrations.length !== 18) {
     throw new Error(
-      `Diharapkan tepat 17 migration eligible, ditemukan ${eligibleMigrations.length}.`
+      `Diharapkan tepat 18 migration eligible (001..017 dan 022), ditemukan ${eligibleMigrations.length}.`
     );
   }
 

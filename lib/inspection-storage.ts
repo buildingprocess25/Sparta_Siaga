@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { storeFile, readStoredFile } from "@/lib/storage/stored-file-service";
 import path from "path";
 import { getPrivateStoragePaths } from "./storage-config";
 
@@ -45,6 +46,12 @@ export async function saveInspectionPhoto(
   await fs.writeFile(origDiskPath, originalBuffer);
   await fs.writeFile(wmDiskPath, watermarkedBuffer);
 
+  // Google Drive is the primary store; on Drive failure both files stay on the volume as PENDING.
+  await storeFile({ category: "inspection", storageKey: origStorageKey, reportId, buffer: originalBuffer, mimeType,
+    originalName: originalFilename ?? null, localPath: origDiskPath });
+  await storeFile({ category: "inspection", storageKey: wmStorageKey, reportId, buffer: watermarkedBuffer, mimeType,
+    originalName: originalFilename ?? null, localPath: wmDiskPath });
+
   const cleanFilename = originalFilename
     ? path.basename(originalFilename).replace(/[^a-zA-Z0-9._-]/g, "_")
     : wmStorageKey;
@@ -81,6 +88,17 @@ export async function getInspectionPhotoFile(
     storageKeyOrId.includes("\\")
   ) {
     return null;
+  }
+
+  const fromRegistry = await readStoredFile(storageKeyOrId).catch(() => null);
+  if (fromRegistry) {
+    const registryExt = path.extname(storageKeyOrId).toLowerCase();
+    return {
+      buffer: fromRegistry,
+      mimeType: registryExt === ".png" ? "image/png" : registryExt === ".webp" ? "image/webp" : "image/jpeg",
+      fileName: storageKeyOrId,
+      fileSize: fromRegistry.length,
+    };
   }
 
   const storageDir = getInspectionStorageDir();

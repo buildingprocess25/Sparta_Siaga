@@ -1283,7 +1283,14 @@ export class CompletionApprovalService {
       );
 
       await client.query("COMMIT");
-      return rowToIncident(updateIncRes.rows[0]);
+      const closedIncident = rowToIncident(updateIncRes.rows[0]);
+      // Archive the final PDF in the report's Drive folder without delaying or undoing the close.
+      void import("@/lib/final-report-pdf")
+        .then(({ archiveFinalReportPdf }) => archiveFinalReportPdf(closedIncident))
+        .catch((archiveErr) =>
+          console.error(`[closeCase] Arsip PDF final ${params.reportId} gagal:`, (archiveErr as Error)?.message)
+        );
+      return closedIncident;
     } catch (txErr) {
       await client.query("ROLLBACK").catch(() => {});
       throw txErr;

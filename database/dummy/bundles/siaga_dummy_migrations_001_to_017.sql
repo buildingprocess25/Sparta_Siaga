@@ -5,7 +5,7 @@
 --
 -- Target Database Wajib : siaga_dummy
 -- Target Role Wajib     : siaga_dummy_migrator
--- Jumlah Migration      : 17 eligible (3 deferred dikecualikan)
+-- Jumlah Migration      : 18 eligible (3 deferred dikecualikan)
 --
 -- Kompatibilitas Eksekusi:
 --   * psql (Dokploy) : psql -h 127.0.0.1 -U siaga_dummy_migrator -d siaga_dummy -v ON_ERROR_STOP=1 -f database/dummy/bundles/siaga_dummy_migrations_001_to_017.sql
@@ -29,6 +29,7 @@
 --   [ELIGIBLE] 015_report_approval_outbox.sql (0de85b4388272ae65f6a222f40db2b1b92d090dcff4b576c2d2c2100ccf237ac)
 --   [ELIGIBLE] 016_session_concurrency_and_token_encryption.sql (2fe1f9271485e5b614c559531d500a983cdd8f82d5fa3ab5f493a29f4eb83651)
 --   [ELIGIBLE] 017_earthquake_shakemaps_and_facility_intensities.sql (9625163ac23b72d05d7f5a2174111d8ab6d58b1c648ea54995ca334daff799eb)
+--   [ELIGIBLE] 022_drive_file_registry.sql (05b17662ec1637a6cd3e6855d4daf4511f2c68a465e4086f610e93b7107364f6)
 --
 -- Daftar Migration Dikecualikan (Deferred / Portal):
 --   [EXCLUDED] 018_user_sync_metadata_and_sso_status.sql
@@ -1606,6 +1607,67 @@ $sparta_sql_017$;
   VALUES (v_name, v_checksum);
 END
 $sparta_mig_017$;
+
+-- ----------------------------------------------------------------------------
+-- Migration: 022_drive_file_registry.sql
+-- SHA-256  : 05b17662ec1637a6cd3e6855d4daf4511f2c68a465e4086f610e93b7107364f6
+-- ----------------------------------------------------------------------------
+DO $sparta_mig_022$
+DECLARE
+  v_name CONSTANT VARCHAR(255) := '022_drive_file_registry.sql';
+  v_checksum CONSTANT VARCHAR(64) := '05b17662ec1637a6cd3e6855d4daf4511f2c68a465e4086f610e93b7107364f6';
+  v_recorded VARCHAR(64);
+BEGIN
+  SELECT checksum INTO v_recorded
+  FROM public.sparta_schema_migrations
+  WHERE name = v_name;
+
+  IF v_recorded IS NOT NULL THEN
+    IF v_recorded <> v_checksum THEN
+      RAISE EXCEPTION 'CHECKSUM_DRIFT on % (recorded=%, expected=%)', v_name, v_recorded, v_checksum;
+    END IF;
+    RAISE NOTICE '[SKIP] % sudah terpasang (checksum terverifikasi).', v_name;
+    RETURN;
+  END IF;
+
+  RAISE NOTICE '[APPLY] % ...', v_name;
+  EXECUTE $sparta_sql_022$
+-- Migration 022: Google Drive file registry
+-- Purpose: Track where each report file lives (Google Drive id or local volume) and queue files
+--          that could not reach Google Drive yet. storage_key matches the keys already used by
+--          inspection, readiness, progress and milestone storage.
+-- Safety: Additive only, no data.
+
+CREATE TABLE IF NOT EXISTS stored_files (
+    storage_key VARCHAR(255) PRIMARY KEY,
+    category VARCHAR(32) NOT NULL,
+    report_id VARCHAR(128) NOT NULL,
+    mime_type VARCHAR(128) NOT NULL,
+    file_size BIGINT NOT NULL DEFAULT 0,
+    original_name VARCHAR(255),
+    branch VARCHAR(128),
+    location_name VARCHAR(255),
+    drive_file_id VARCHAR(128),
+    drive_folder_id VARCHAR(128),
+    sync_status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    sync_attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    local_path TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    synced_at TIMESTAMPTZ,
+    CONSTRAINT stored_files_category_check CHECK (category IN ('inspection', 'readiness', 'progress', 'milestone', 'final_pdf')),
+    CONSTRAINT stored_files_sync_status_check CHECK (sync_status IN ('SYNCED', 'PENDING', 'FAILED'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_stored_files_report ON stored_files (report_id);
+CREATE INDEX IF NOT EXISTS idx_stored_files_pending ON stored_files (sync_status, updated_at) WHERE sync_status <> 'SYNCED';
+$sparta_sql_022$;
+
+  INSERT INTO public.sparta_schema_migrations (name, checksum)
+  VALUES (v_name, v_checksum);
+END
+$sparta_mig_022$;
 
 -- 4. Penguncian Akhir Hak Akses Minimum untuk Role Aplikasi Dummy
 REVOKE CREATE ON SCHEMA public FROM siaga_dummy_app;

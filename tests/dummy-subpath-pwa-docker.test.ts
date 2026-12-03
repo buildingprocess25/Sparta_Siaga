@@ -432,7 +432,7 @@ test("3. Redirect PDF API (/api/incidents/:id/export/pdf), cookie path, dan prox
       assert.equal(res.status, 307);
       assert.equal(
         res.headers.get("location"),
-        "https://siaga.sparta-alfamart.web.id/api/incidents/INC-2026-001/export/monitoring-pdf"
+        "/api/incidents/INC-2026-001/export/monitoring-pdf"
       );
 
       const unauthProxy = await proxy(new NextRequest("https://siaga.sparta-alfamart.web.id/monitoring"));
@@ -470,7 +470,7 @@ test("3. Redirect PDF API (/api/incidents/:id/export/pdf), cookie path, dan prox
       assert.equal(res.status, 307);
       assert.equal(
         res.headers.get("location"),
-        "https://siaga.sparta-alfamart.web.id/pengujian/api/incidents/INC-2026-001/export/monitoring-pdf"
+        "/pengujian/api/incidents/INC-2026-001/export/monitoring-pdf"
       );
 
       const unauthProxy = await proxy(new NextRequest("https://siaga.sparta-alfamart.web.id/pengujian/monitoring"));

@@ -12,6 +12,7 @@
  * TIDAK ADA foto progress/final/handover yang disajikan dari public/uploads/progress/.
  */
 import fs from "fs/promises";
+import { storeFile, readStoredFile } from "@/lib/storage/stored-file-service";
 import path from "path";
 
 import { getPrivateStoragePaths } from "./storage-config";
@@ -61,6 +62,12 @@ export async function saveProgressPhoto(
 
   await fs.writeFile(origDiskPath, originalBuffer);
   await fs.writeFile(wmDiskPath, watermarkedBuffer);
+
+  // Google Drive is the primary store; on Drive failure both files stay on the volume as PENDING.
+  await storeFile({ category: "progress", storageKey: origStorageKey, reportId, buffer: originalBuffer, mimeType,
+    originalName: originalFilename ?? null, localPath: origDiskPath });
+  await storeFile({ category: "progress", storageKey: wmStorageKey, reportId, buffer: watermarkedBuffer, mimeType,
+    originalName: originalFilename ?? null, localPath: wmDiskPath });
 
   return {
     photoId,
@@ -114,6 +121,11 @@ export async function getProgressPhotoFile(
   let mimeType = "image/jpeg";
   if (ext === ".png") mimeType = "image/png";
   else if (ext === ".webp") mimeType = "image/webp";
+
+  const fromRegistry = await readStoredFile(storageKeyOrId).catch(() => null);
+  if (fromRegistry) {
+    return { buffer: fromRegistry, mimeType, fileName: storageKeyOrId, fileSize: fromRegistry.length };
+  }
 
   try {
     const buffer = await fs.readFile(resolvedPath);

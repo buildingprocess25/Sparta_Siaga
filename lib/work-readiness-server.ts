@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { storeFile, readStoredFile } from "@/lib/storage/stored-file-service";
 import path from "path";
 import { getDbPool } from "./db";
 import { dbGetIncidentById } from "./incident-db";
@@ -64,6 +65,7 @@ export async function saveReadinessEvidenceFile(
   const diskPath = path.join(uploadDir, storageKey);
 
   await fs.writeFile(diskPath, buffer);
+  await storeFile({ category: "readiness", storageKey, reportId, buffer, mimeType, originalName: originalFilename, localPath: diskPath });
 
   return {
     evidenceId,
@@ -335,6 +337,16 @@ export async function getReadinessEvidenceFile(
   const resolvedPath = path.resolve(storageDir, targetFileName);
   if (!resolvedPath.startsWith(storageDir)) {
     return null;
+  }
+
+  const fromRegistry = await readStoredFile(targetFileName).catch(() => null);
+  if (fromRegistry) {
+    return {
+      buffer: fromRegistry,
+      mimeType: targetItem.mimeType || "application/octet-stream",
+      fileName: targetItem.fileName || targetFileName,
+      fileSize: fromRegistry.length,
+    };
   }
 
   try {

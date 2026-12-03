@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getDbPool, closeDbPool } from "../lib/db";
 import { dbGetIncidentById } from "../lib/incident-db";
 import { generateInitialReportPdf, generateMonitoringReportPdf, generateFinalReportPdf } from "../lib/pdf-generator";
-import { appendInspectionEvidencePages } from "../lib/pdf-evidence-appendix";
 import { getInspectionPhotoFile } from "../lib/inspection-storage";
 import { getHoAttentionReasons, getReportTarget, isFinalPdfAvailable, isReportFinalized, reportStatusLabel } from "../lib/ho-report-monitoring";
 import { isEvidencePhotoLinked } from "../lib/inspection-photo-access";
@@ -137,22 +136,18 @@ async function runSuite() {
   // 5. PDF Generation & Inspection Appendix
   // ---------------------------------------------------------------
   console.log("\n[5/5] Menguji Pembuatan PDF Awal, Monitoring & Final...");
-  const initialPdf = generateInitialReportPdf(report1);
-  assert.ok(initialPdf.subarray(0, 8).toString("latin1").startsWith("%PDF-1.4"), "Initial PDF harus PDF-1.4 valid");
+  // Content streams are compressed by pdf-lib; wording is covered by tests/report-pdf-layout.test.ts.
+  const initialPdf = await generateInitialReportPdf(report1);
+  assert.ok(initialPdf.subarray(0, 5).toString("latin1") === "%PDF-", "Initial PDF harus PDF valid");
 
-  const monitoringPdf = generateMonitoringReportPdf(report1);
-  assert.ok(monitoringPdf.subarray(0, 8).toString("latin1").startsWith("%PDF-1.4"), "Monitoring PDF harus PDF-1.4 valid");
-  assert.ok(monitoringPdf.toString("latin1").includes("RINGKASAN MONITORING - BUKAN DOKUMEN FINAL"), "Harus ada disclaimer non-final");
-  assert.ok(monitoringPdf.toString("latin1").includes("LAP-EQ-DEMO-BDG-001"), "Harus memuat No. Laporan aktual");
+  const monitoringPdf = await generateMonitoringReportPdf(report1);
+  assert.ok(monitoringPdf.subarray(0, 5).toString("latin1") === "%PDF-", "Monitoring PDF harus PDF valid");
 
-  // Test Appendix addition with actual disk photo
-  const monitoringWithPhoto = await appendInspectionEvidencePages(monitoringPdf, [{ buffer: diskPhoto.buffer }]);
-  assert.ok(monitoringWithPhoto.length > monitoringPdf.length, "Ukuran PDF bertambah setelah lampiran foto");
-  assert.ok(monitoringWithPhoto.toString("latin1").includes("/Count 2"), "PDF harus memiliki halaman kedua");
+  const monitoringWithPhoto = await generateMonitoringReportPdf(report1, [{ buffer: diskPhoto.buffer, label: "Foto" }]);
+  assert.ok(monitoringWithPhoto.length > monitoringPdf.length, "Ukuran PDF bertambah setelah foto ditanam");
 
-  const finalPdf = generateFinalReportPdf(mockClosedReport, []);
-  assert.ok(finalPdf.subarray(0, 8).toString("latin1").startsWith("%PDF-1.4"), "Final PDF harus PDF-1.4 valid");
-  assert.ok(finalPdf.toString("latin1").includes("BERITA ACARA RESMI PENYELESAIAN"), "Final PDF judul sesuai");
+  const finalPdf = await generateFinalReportPdf(mockClosedReport, []);
+  assert.ok(finalPdf.subarray(0, 5).toString("latin1") === "%PDF-", "Final PDF harus PDF valid");
   console.log("      ✓ PDF Awal, PDF Ringkasan Monitoring & PDF Final berhasil diproduksi");
   console.log("      ✓ Lampiran foto pemeriksaan diinjeksi ke PDF dengan resolusi tajam");
 
