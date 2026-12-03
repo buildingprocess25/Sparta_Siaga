@@ -7,7 +7,8 @@
  * kemudian didistribusikan via Auto WA ke BnM, BBC, BMC, BES.
  *
  * Authorization rules:
- * - Only gm_ho and sm_ho can create instructions.
+ * - Only gm_ho and sm_ho (scope HO) can create instructions; System Admin, HO Admin and
+ *   user overrides cannot grant it (isManagementInstructionRole in types/permission.ts).
  * - All authenticated users can view instructions (as part of report history).
  *
  * NOTE: WA delivery is NOT yet integrated. delivery_status will be 'not_configured'.
@@ -83,7 +84,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     const isAllowed = await canCreateManagementInstructionAsync(sessionUser);
     if (!isAllowed) {
       return NextResponse.json(
-        { error: "Unauthorized: Hanya Pengguna Head Office (Admin/GM/SM HO) yang berhak membuat instruksi manajemen" },
+        { error: "Unauthorized: Hanya GM HO atau SM HO yang berhak membuat instruksi manajemen" },
         { status: 403 }
       );
     }

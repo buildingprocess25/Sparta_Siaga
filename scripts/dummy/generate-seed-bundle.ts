@@ -663,7 +663,7 @@ export function validateSeedBundleSqlOffline(
       throw new Error(`Role permission '${perm.id}' hilang dari SQL seed bundle.`);
     }
   }
-  checks.push("Seluruh 50 role_permissions termuat");
+  checks.push(`Seluruh ${fixture.rolePermissions.length} role_permissions termuat`);
 
   const bundleSha256 = crypto.createHash("sha256").update(bundleSql, "utf8").digest("hex");
   return {

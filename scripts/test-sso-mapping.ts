@@ -263,8 +263,8 @@ async function runSsoMappingTest() {
         permission: "MANAGEMENT_INSTRUCTION_CREATE",
       });
       assert(
-        hoPerm.authorized === true,
-        "HO Admin (authenticated via SSO) has MANAGEMENT_INSTRUCTION_CREATE permission",
+        hoPerm.authorized === false,
+        "HO Admin (authenticated via SSO) is denied MANAGEMENT_INSTRUCTION_CREATE (GM/SM HO only)",
         hoPerm.reason
       );
       assert(

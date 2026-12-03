@@ -282,13 +282,13 @@ async function runTestSuite() {
       permission: "MANAGEMENT_INSTRUCTION_CREATE",
     });
     assert(
-      mgmtPerm.authorized === true,
-      "HO Admin (businessRole: admin, scope: HO) has MANAGEMENT_INSTRUCTION_CREATE permission via checkUserPermission"
+      mgmtPerm.authorized === false,
+      "HO Admin (businessRole: admin, scope: HO) is denied MANAGEMENT_INSTRUCTION_CREATE (GM/SM HO only)"
     );
 
     assert(
-      canCreateManagementInstruction(hoAdminUser),
-      "canCreateManagementInstruction(hoAdminUser) returns true"
+      !canCreateManagementInstruction(hoAdminUser),
+      "canCreateManagementInstruction(hoAdminUser) returns false"
     );
 
     const viewAllPerm = await checkUserPermission({

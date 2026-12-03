@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { dbGetAllUsers } from "@/lib/user-db";
 import { getDbPool } from "@/lib/db";
 import { getSpartaPortalUserManagementUrl, isPortalManagedUser } from "@/lib/sparta-identity";
+import { isManagementInstructionRole } from "@/types/permission";
 
 export async function GET(request?: Request) {
   try {
@@ -36,8 +37,6 @@ export async function GET(request?: Request) {
       });
     }
 
-    const HO_INSTRUCTION_ROLES = ["admin", "ho_admin", "gm_ho", "sm_ho"];
-
     // Enrich users with honest SSO integration status (never equating local provisioning state to live Portal verification)
     const safeUsers = users.map(({ passwordHash, ...u }) => {
       const isSystemAdmin = u.systemRole === "ADMIN";
@@ -45,22 +44,9 @@ export async function GET(request?: Request) {
       const micDeny = userOverrides.some(
         (o) => o.key === "MANAGEMENT_INSTRUCTION_CREATE" && o.effect === "DENY"
       );
-      const micAllow = userOverrides.some(
-        (o) => o.key === "MANAGEMENT_INSTRUCTION_CREATE" && o.effect === "ALLOW"
-      );
-
-      let hasManagementInstruction = false;
-      if (isSystemAdmin) {
-        hasManagementInstruction = true;
-      } else if (u.scope === "HO") {
-        if (micDeny) {
-          hasManagementInstruction = false;
-        } else if (micAllow) {
-          hasManagementInstruction = true;
-        } else {
-          hasManagementInstruction = HO_INSTRUCTION_ROLES.includes((u.businessRole || "").toLowerCase());
-        }
-      }
+      // Same rule as the permission resolver: GM/SM HO only; a DENY override can still switch it off.
+      const hasManagementInstruction =
+        !isSystemAdmin && !micDeny && isManagementInstructionRole({ scope: u.scope, role: u.businessRole });
 
       let classification: "SYSTEM_ADMIN" | "HO_MANAGEMENT" | "HO_MONITORING" | "BRANCH_USER" | "OTHER" = "OTHER";
       if (isSystemAdmin) {

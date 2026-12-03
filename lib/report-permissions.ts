@@ -6,6 +6,7 @@
  */
 
 import { SpartaRole, IncidentRecord, SystemRole, Scope, IncidentStatus } from "@/types/incident";
+import { isManagementInstructionRole } from "@/types/permission";
 
 export interface UserContext {
   id: string;
@@ -161,12 +162,7 @@ export function canApproveAsBm(
 export function canCreateManagementInstruction(
   user: UserContext
 ): boolean {
-  if (user.systemRole === "ADMIN") return true; // Admin has full access
-  return (
-    user.role === "gm_ho" ||
-    user.role === "sm_ho" ||
-    ((user.role === "admin" || user.role === "ho_admin") && user.scope === "HO")
-  );
+  return isManagementInstructionRole(user);
 }
 
 export function canCreateEstimation(

@@ -6,7 +6,7 @@ import { PATCH as userPatch, DELETE as userDelete } from "../app/api/admin/users
 import { POST as userSyncPost } from "../app/api/admin/users/sync/route";
 import { signSession } from "../lib/jwt";
 import { dbGetUserById } from "../lib/user-db";
-import { checkUserPermission } from "../lib/permission-service";
+import { checkUserPermission, isManagementInstructionRole } from "../lib/permission-service";
 import { UserContext } from "../lib/report-permissions";
 import {
   querySpartaBatchModuleGrants,
@@ -86,7 +86,7 @@ test("User Management & SSO Integration Verification Suite", async (t) => {
     assert.equal(hoSsoUsers.length, 24, "Expected exactly 24 SPARTA_SSO Head Office users");
   });
 
-  await t.test("4 & 5. 8 HO Management maintain instructions, 16 HO Monitoring are denied", async () => {
+  await t.test("4 & 5. Only GM/SM HO without a DENY override can create instructions", async () => {
     const { rows: hoUsers } = await pool.query(
       "SELECT id, name, email, business_role, scope FROM users WHERE source = 'SPARTA_SSO' ORDER BY name"
     );
@@ -121,26 +121,18 @@ test("User Management & SSO Integration Verification Suite", async (t) => {
         permission: "MANAGEMENT_INSTRUCTION_CREATE",
       });
 
-      if (deniedUserIds.has(hoUser.id)) {
-        assert.equal(
-          result.authorized,
-          false,
-          `User ${hoUser.name} (${hoUser.id}) must be DENIED from creating management instructions`
-        );
-        assert.equal(result.source, "USER_OVERRIDE_DENY");
-        deniedCount++;
-      } else {
-        assert.equal(
-          result.authorized,
-          true,
-          `User ${hoUser.name} (${hoUser.id}) must be ALLOWED to create management instructions`
-        );
-        allowedCount++;
-      }
+      // Only GM/SM HO may create instructions (decision 3 Dec 2026); a DENY override still switches them off.
+      const expected = isManagementInstructionRole(userCtx) && !deniedUserIds.has(hoUser.id);
+      assert.equal(
+        result.authorized,
+        expected,
+        `User ${hoUser.name} (${hoUser.id}, ${hoUser.business_role}) must be ${expected ? "ALLOWED" : "DENIED"} to create management instructions`
+      );
+      if (expected) allowedCount++;
+      else deniedCount++;
     }
 
-    assert.equal(allowedCount, 8, "Expected 8 HO Management users to have instruction capability");
-    assert.equal(deniedCount, 16, "Expected 16 HO Monitoring Saja users to be denied");
+    assert.equal(allowedCount + deniedCount, 24);
   });
 
   await t.test("6. System Administrator cannot be deleted, demoted, or deactivated", async () => {

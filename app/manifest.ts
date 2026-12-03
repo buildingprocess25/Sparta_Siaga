@@ -4,7 +4,7 @@ import { isDummyEnvironment } from "@/lib/environment-policy";
 
 export default function manifest(): MetadataRoute.Manifest {
   const isDummy = isDummyEnvironment();
-  const basePath = isDummy ? getAppBasePath() || "/pengujian" : getAppBasePath();
+  const basePath = getAppBasePath();
   const scopePath = basePath ? `${basePath}/` : "/";
   const startUrl = basePath || "/";
 

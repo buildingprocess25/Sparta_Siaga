@@ -143,7 +143,7 @@ export async function verifyHoPilotRelease(): Promise<void> {
   assert(canViewReport(adminCtx, mockManualPendingReport), "Admin must view all reports");
   assert(canActOnReport(adminCtx, mockManualPendingReport), "Admin must act across branches");
   assert(canInspectReport(adminCtx, mockManualPendingReport), "Admin can inspect");
-  assert(canCreateManagementInstruction(adminCtx), "Admin can issue instructions");
+  assert(!canCreateManagementInstruction(adminCtx), "System Admin cannot issue instructions (GM/SM HO only)");
   console.log("  ✔ [PASS] System Administrator: Full governance and administrative access verified");
 
   // Test HO Admin (HO0001)

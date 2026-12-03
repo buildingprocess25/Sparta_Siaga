@@ -162,7 +162,7 @@ test("fixture master dummy memuat tepat 57 akun (8x7 cabang + 1 HO Admin non-Sys
     branchCode: hoAdmin.branchCode,
   };
   assert.equal(hasAdminCapability(hoCtx, "MANAGE_USERS"), false);
-  assert.equal(canCreateManagementInstruction(hoCtx), true);
+  assert.equal(canCreateManagementInstruction(hoCtx), false);
 
   const dummyReport = {
     id: "INC-DUMMY-1",
@@ -873,7 +873,7 @@ test("generate-seed-bundle menghasilkan SQL seeding idempotent, tervalidasi offl
   assert.equal(report.branchesCount, 8);
   assert.equal(report.storesCount, 30);
   assert.equal(report.accountsCount, 57);
-  assert.equal(report.rolePermissionsCount, 52);
+  assert.equal(report.rolePermissionsCount, fixture.rolePermissions.length);
   assert.equal(report.distinctBcryptHashesCount, 57);
   assert.equal(report.eligibleMigrationsCheckedCount, 18);
 
@@ -898,7 +898,7 @@ test("generate-seed-bundle menghasilkan SQL seeding idempotent, tervalidasi offl
   const diskReport = validateSeedBundleSqlOffline(diskSeedSql, fixture, eligible);
   assert.equal(diskReport.storesCount, 30);
   assert.equal(diskReport.accountsCount, 57);
-  assert.equal(diskReport.rolePermissionsCount, 50);
+  assert.equal(diskReport.rolePermissionsCount, fixture.rolePermissions.length);
 
   // Pastikan validator menolak SQL yang dimodifikasi menjadi berbahaya atau tanpa hash guard
   assert.throws(

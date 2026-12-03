@@ -54,7 +54,9 @@ ENV TZ=UTC
 # Actual root (/): default values below.
 # Dummy (/pengujian): pass SPARTA_ENVIRONMENT=dummy, APP_ENV=dummy,
 #   NEXT_PUBLIC_SPARTA_ENVIRONMENT=dummy, SPARTA_APP_BASE_PATH=/pengujian,
-#   NEXT_PUBLIC_APP_BASE_PATH=/pengujian
+#   NEXT_PUBLIC_APP_BASE_PATH=/pengujian,
+#   NEXT_PUBLIC_APP_URL=https://siaga.sparta-alfamart.web.id/pengujian
+#   (without the URL arg the build keeps the actual root URL)
 ARG SPARTA_ENVIRONMENT=production
 ENV SPARTA_ENVIRONMENT=$SPARTA_ENVIRONMENT
 
