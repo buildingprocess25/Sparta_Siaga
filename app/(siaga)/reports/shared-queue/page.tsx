@@ -95,6 +95,7 @@ function getStatusBadge(status: string) {
     case "repair_in_progress":
       return { label: "Penanganan", color: "bg-indigo-100 text-indigo-800 border-indigo-200" };
     case "resolved":
+    case "closed":
     case "completed":
       return { label: "Selesai", color: "bg-emerald-100 text-emerald-800 border-emerald-200" };
     default:

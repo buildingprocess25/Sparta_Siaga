@@ -78,3 +78,41 @@ export async function downloadDriveFile(fileId: string, drive: drive_v3.Drive = 
   );
   return Buffer.from(res.data as ArrayBuffer);
 }
+
+export interface DriveChild {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number | null;
+  modifiedTime: string | null;
+  isFolder: boolean;
+}
+
+/** Lists every non-trashed child of a folder (all pages). Read-only. */
+export async function listDriveChildren(folderId: string, drive: drive_v3.Drive = getDriveClient()): Promise<DriveChild[]> {
+  const children: DriveChild[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await drive.files.list({
+      q: `'${escapeQuery(folderId)}' in parents and trashed = false`,
+      fields: "nextPageToken, files(id, name, mimeType, size, modifiedTime)",
+      pageSize: 1000,
+      pageToken,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+    for (const f of res.data.files ?? []) {
+      if (!f.id || !f.name) continue;
+      children.push({
+        id: f.id,
+        name: f.name,
+        mimeType: f.mimeType ?? "",
+        size: f.size ? Number(f.size) : null,
+        modifiedTime: f.modifiedTime ?? null,
+        isFolder: f.mimeType === FOLDER_MIME,
+      });
+    }
+    pageToken = res.data.nextPageToken ?? undefined;
+  } while (pageToken);
+  return children;
+}

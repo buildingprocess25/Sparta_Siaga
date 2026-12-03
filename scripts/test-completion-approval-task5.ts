@@ -12,9 +12,12 @@ import {
   ensureEstimationRoutesTable,
 } from "../lib/estimation-service";
 import { processAndWatermarkPhoto } from "../lib/watermark";
+import { getMilestones } from "../lib/milestone-service";
 import sharp from "sharp";
 
 async function runTask5TestSuite() {
+  // .env.local points at the real Drive root; test uploads must stay on the volume.
+  process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID = "";
   console.log("==================================================");
   console.log("SPARTA SIAGA - TASK 5: COMPLETION, APPROVAL & CLOSING");
   console.log("Dedicated Test Suite: T1 – T25");
@@ -45,6 +48,7 @@ async function runTask5TestSuite() {
     await pool.query("DELETE FROM report_completion_approvals WHERE report_id LIKE 'INC-T5-%'");
     await pool.query("DELETE FROM report_progress_updates WHERE report_id LIKE 'INC-T5-%'");
     await pool.query("DELETE FROM report_estimation_routes WHERE report_id LIKE 'INC-T5-%'");
+    await pool.query("DELETE FROM report_milestones WHERE report_id LIKE 'INC-T5-%'").catch(() => undefined);
     await pool.query("DELETE FROM incidents WHERE id LIKE 'INC-T5-%'");
 
     // 2. Setup Actors
@@ -474,11 +478,11 @@ async function runTask5TestSuite() {
         actor: bmG001,
       });
     } catch (err: any) {
-      if (err.status === 400 && err.code === "COORDINATOR_APPROVAL_REQUIRED") {
+      if (err.status === 400 && err.code === "INVALID_APPROVAL_STATE") {
         t14Rejected = true;
       }
     }
-    assert(t14Rejected, "T14", "Manager tidak dapat approve sebelum coordinator approval (400 COORDINATOR_APPROVAL_REQUIRED)");
+    assert(t14Rejected, "T14", "Manager tidak dapat approve sebelum coordinator approval (400 INVALID_APPROVAL_STATE)");
 
     // ----------------------------------------------------
     // SCENARIO T21: Direct Branch Manager close tanpa coordinator ditolak
@@ -491,11 +495,11 @@ async function runTask5TestSuite() {
         reason: "BM mencoba direct close",
       });
     } catch (err: any) {
-      if (err.status === 400 && err.code === "COORDINATOR_APPROVAL_REQUIRED") {
+      if (err.status === 400 && err.code === "INVALID_APPROVAL_STATE") {
         t21Rejected = true;
       }
     }
-    assert(t21Rejected, "T21", "Direct Branch Manager close tanpa coordinator ditolak (400 COORDINATOR_APPROVAL_REQUIRED)");
+    assert(t21Rejected, "T21", "Direct Branch Manager close tanpa coordinator ditolak (400 INVALID_APPROVAL_STATE)");
 
     // ----------------------------------------------------
     // SCENARIO T18: Coordinator reject menghasilkan REVISION_REQUIRED + reason/history
@@ -529,12 +533,46 @@ async function runTask5TestSuite() {
         rejectCoordRes.status === "REVISION_REQUIRED" &&
         rejectCoordRes.rejectionReason?.includes("plafon") &&
         reportBmsAfterReject !== null &&
-        reportBmsAfterReject?.status === "in_maintenance" && // NOT closed!
+        reportBmsAfterReject?.status === "revision_requested" && // NOT closed!
         hasRejectHistory
       ),
       "T18",
       "Coordinator reject menghasilkan REVISION_REQUIRED + mandatory reason + append-only history dan tidak menutup laporan"
     );
+
+    // A coordinator rejection reopens the physical work, so submitting again without new evidence must fail.
+    let t18ResubmitBlocked = false;
+    try {
+      await CompletionApprovalService.submitCompletion({
+        reportId: reportBms.id,
+        actor: bmsG001,
+        notes: "Submit ulang tanpa bukti baru",
+      });
+    } catch (err: any) {
+      if (err.status === 400 && err.code === "WORK_NOT_COMPLETED") t18ResubmitBlocked = true;
+    }
+    assert(t18ResubmitBlocked, "T18-reopen", "Setelah revisi, submit ulang tanpa bukti serah terima baru ditolak (400 WORK_NOT_COMPLETED)");
+
+    // Any rejection reopens the work; the PIC completes it again by uploading fresh handover evidence.
+    const uploadRevisedHandover = async (description: string) => {
+      const wm = await processAndWatermarkPhoto(sampleBuffer, {
+        reportId: reportBms.id,
+        reportNumber: reportBms.id,
+        storeName: reportBms.storeName,
+        progressPercentage: 100,
+        actorName: bmsG001.name,
+        photoType: "HANDOVER",
+      });
+      await ProgressService.createProgressUpdate({
+        reportId: reportBms.id,
+        progressPercentage: 100,
+        description,
+        stage: "SELESAI",
+        actor: { id: bmsG001.id, name: bmsG001.name },
+        photos: [{ photoType: "HANDOVER", originalPath: wm.originalPath, watermarkedPath: wm.watermarkedPath, fileSize: wm.fileSize, mimeType: wm.mimeType }],
+      });
+    };
+    await uploadRevisedHandover("Revisi plafon selesai, foto serah terima diperbarui");
 
     // Resubmit by BMS after revision
     await CompletionApprovalService.submitCompletion({
@@ -606,15 +644,23 @@ async function runTask5TestSuite() {
     assert(
       Boolean(
         rejectManagerRes.status === "REVISION_REQUIRED" &&
-        reportBmsAfterBmReject?.status === "in_maintenance" // Definitely not resolved!
+        reportBmsAfterBmReject?.status === "revision_requested" // Definitely not resolved!
       ),
       "T19",
-      "Manager reject tidak menutup report (status approval: REVISION_REQUIRED, incident.status: in_maintenance)"
+      "Manager reject tidak menutup report (status approval: REVISION_REQUIRED, incident.status: revision_requested)"
     );
 
     // Resubmit -> Coordinator approve again for final close test
+    await uploadRevisedHandover("Berita acara toko dilengkapi");
     await CompletionApprovalService.submitCompletion({ reportId: reportBms.id, actor: bmsG001, notes: "Berita acara toko terlampir" });
     await CompletionApprovalService.approveByCoordinator({ reportId: reportBms.id, actor: bmcG001, notes: "Verified oleh BMC" });
+
+    // Final approval requires all 5 milestone documents (checkMilestoneCompleteness); this suite covers the approval chain, so mark them submitted directly.
+    await getMilestones(reportBms.id);
+    await pool.query(
+      `UPDATE report_milestones SET status = 'SUBMITTED', document_storage_key = 'test/task5/' || stage_key || '.pdf', submitted_at = NOW() WHERE report_id = $1`,
+      [reportBms.id]
+    );
 
     // ----------------------------------------------------
     // SCENARIO T15: Manager Branch same branch dapat final approve
@@ -625,10 +671,17 @@ async function runTask5TestSuite() {
       notes: "Pekerjaan 100% tervalidasi dan laporan resmi ditutup oleh BM G001",
     });
     assert(
-      bmApprovedReport.status === "resolved",
+      bmApprovedReport.status === "approved_pending_close",
       "T15",
-      "Manager Branch same branch dapat final approve dan menutup laporan"
+      "Manager Branch same branch dapat final approve (incident.status: approved_pending_close, menunggu Case Close)"
     );
+
+    // Final approval and Case Close are two separate BM actions.
+    await CompletionApprovalService.closeCase({
+      reportId: reportBms.id,
+      actor: bmG001,
+      notes: "Laporan resmi ditutup oleh BM G001",
+    });
 
     // ----------------------------------------------------
     // SCENARIO T22: Final valid chain menghasilkan incident.status = resolved
@@ -636,9 +689,9 @@ async function runTask5TestSuite() {
     const finalReportDb = await dbGetIncidentById(reportBms.id);
     const finalApprovalDb = await CompletionApprovalService.getOrCreateApproval(reportBms.id);
     assert(
-      Boolean(finalReportDb?.status === "resolved" && finalApprovalDb.status === "CLOSED"),
+      Boolean(finalReportDb?.status === "closed" && finalApprovalDb.status === "CLOSED"),
       "T22",
-      "Final valid chain menghasilkan incident.status = resolved dan approval status = CLOSED"
+      "Final valid chain + Case Close menghasilkan incident.status = closed dan approval status = CLOSED"
     );
 
     // ----------------------------------------------------

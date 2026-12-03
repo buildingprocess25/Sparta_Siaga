@@ -1,3 +1,4 @@
+import { loadExistingPhotosForPdf } from "@/lib/store-existing-photos/photo-loader";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { dbGetIncidentById } from "@/lib/incident-db";
@@ -59,7 +60,7 @@ export async function GET(request: Request, { params }: RouteContext) {
         : { buffer: null, label, failReason: "Foto tidak ditemukan di penyimpanan" });
     }
 
-    const pdfBuffer = await generateMonitoringReportPdf(report, evidence);
+    const pdfBuffer = await generateMonitoringReportPdf(report, evidence, await loadExistingPhotosForPdf(report));
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

@@ -1,3 +1,4 @@
+import { loadExistingPhotosForPdf } from "@/lib/store-existing-photos/photo-loader";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { canAccessReportAsync } from "@/lib/report-access-policy";
@@ -144,14 +145,15 @@ export async function GET(request: Request, { params }: RouteContext) {
       }
     }
 
-    const finalPdf = await generateFinalReportPdf(report, milestones, evidencePhotos);
+    const existingPhotos = await loadExistingPhotosForPdf(report);
+    const finalPdf = await generateFinalReportPdf(report, milestones, evidencePhotos, existingPhotos);
     filesToZip.unshift({
       filename: `SPARTA_Laporan_Final_${id}.pdf`,
       buffer: finalPdf,
     });
 
     // 2. Add Initial Report PDF
-    const initialPdf = await generateInitialReportPdf(report);
+    const initialPdf = await generateInitialReportPdf(report, [], existingPhotos);
     filesToZip.push({
       filename: `SPARTA_Laporan_Awal_${id}.pdf`,
       buffer: initialPdf,

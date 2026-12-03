@@ -22,6 +22,7 @@ import {
 } from "@/types/incident";
 import { validateImageMagicBytes, processAndWatermarkPhoto } from "@/lib/watermark";
 import { saveInspectionPhoto } from "@/lib/inspection-storage";
+import { inspectionPhotoCaption } from "@/lib/inspection-photo-caption";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -320,7 +321,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     // Process newly uploaded files
-    for (const file of uploadedFiles) {
+    for (const [fileIdx, file] of uploadedFiles.entries()) {
       if (file.size > 10 * 1024 * 1024) {
         return NextResponse.json(
           { error: `Ukuran foto ${file.name} melebihi batas 10MB.` },
@@ -361,6 +362,7 @@ export async function POST(request: Request, { params }: RouteContext) {
         photoUrl: saved.url,
         photoPath: saved.storageKey,
         sourceType: (bodyData.source_type as "camera" | "gallery" | "officer_upload") || "camera",
+        caption: inspectionPhotoCaption(bodyData.photo_captions, fileIdx),
         officerName: typeof bodyData.officer_name === "string" ? bodyData.officer_name : undefined,
         officerContact: typeof bodyData.officer_contact === "string" ? bodyData.officer_contact : undefined,
         officerRole: typeof bodyData.officer_role === "string" ? bodyData.officer_role : undefined,

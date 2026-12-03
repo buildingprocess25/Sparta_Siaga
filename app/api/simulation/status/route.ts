@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { isUatSimulationAllowed, getSpartaEnvironment } from "@/lib/environment-policy";
 import { getDbPool } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(request?: Request) {
   const allowed = isUatSimulationAllowed();
   const environment = getSpartaEnvironment();
 
@@ -12,6 +13,10 @@ export async function GET() {
       environment,
       message: "Simulasi dinonaktifkan secara fail-closed pada environment Production.",
     });
+  }
+
+  if (!(await getSessionUser(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {

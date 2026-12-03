@@ -38,6 +38,8 @@ export interface ReportPdfModel {
   sections: ReportPdfSection[];
   photosTitle?: string;
   photos?: ReportPdfPhoto[];
+  /** Existing store photos (STORE PHOTOS archive); null or absent for DC/facility reports. */
+  existingPhotos?: { title: string; photos: ReportPdfPhoto[]; emptyText: string } | null;
   signatures?: ReportPdfSignature[];
   footerNote?: string;
   printedAt?: Date;
@@ -272,9 +274,8 @@ export async function renderReportPdf(model: ReportPdfModel): Promise<Buffer> {
     y -= 10;
   }
 
-  const photos = (model.photos ?? []).slice(0, PHOTO_LIMIT);
-  if (photos.length > 0) {
-    sectionBar(model.photosTitle || "Bukti Foto Dokumentasi");
+  const drawPhotoGrid = async (title: string, photos: ReportPdfPhoto[]) => {
+    sectionBar(title);
     y -= 6;
     const gap = 12;
     const cellW = (CONTENT_W - gap) / 2;
@@ -327,7 +328,24 @@ export async function renderReportPdf(model: ReportPdfModel): Promise<Buffer> {
       }
       y -= rowH;
     }
+    y -= 6;
+  };
+
+  // Existing store photos are general documentation of the store, shown apart from the incident photos.
+  if (model.existingPhotos) {
+    const existing = model.existingPhotos;
+    if (existing.photos.length > 0) {
+      await drawPhotoGrid(existing.title, existing.photos.slice(0, PHOTO_LIMIT));
+    } else {
+      sectionBar(existing.title);
+      ensureSpace(18);
+      text(page, existing.emptyText, MARGIN + 8, y - 12, 7.5, regular, MUTED);
+      y -= 28;
+    }
   }
+
+  const photos = (model.photos ?? []).slice(0, PHOTO_LIMIT);
+  if (photos.length > 0) await drawPhotoGrid(model.photosTitle || "Bukti Foto Dokumentasi", photos);
 
   if (model.signatures && model.signatures.length > 0) {
     const sigH = 86;

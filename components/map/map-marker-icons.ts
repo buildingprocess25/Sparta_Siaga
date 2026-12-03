@@ -35,6 +35,8 @@ export interface BranchAggregationData {
   totalStores: number;
   /** Extent of the branch's stores, used by "Fokus ke Cabang Ini". */
   bounds?: { south: number; west: number; north: number; east: number };
+  /** Set when the branch's stores lie in several far-apart regions; one dot per region. */
+  region?: { index: number; count: number; branchTotal: number };
   dangerCount?: number;
   warningCount?: number;
   storesWithTickets?: number;
@@ -92,6 +94,7 @@ export function getBranchFlagIconOptions(
   options: BranchMarkerOptions = {}
 ): SpartaMarkerOptions {
   const branchName = branch.cabang || "Lainnya";
+  const branchTitle = branch.region ? `${branchName} · wilayah ${branch.region.index}/${branch.region.count}` : branchName;
   const tone = options.tone ?? null;
   let fill = tone ? BRANCH_TONE_FILL[tone] : "bg-primary";
   let borderClass = tone ? BRANCH_TONE_BORDER[tone] : "border-border";
@@ -106,7 +109,7 @@ export function getBranchFlagIconOptions(
 
   if (options.variant === "dot") {
     return {
-      html: `<div class="sparta-branch-dot cursor-pointer size-3.5 rounded-full border-2 border-card ${fill} shadow-xs" title="${branchName}"></div>`,
+      html: `<div class="sparta-branch-dot cursor-pointer size-3.5 rounded-full border-2 border-card ${fill} shadow-xs" title="${branchTitle}"></div>`,
       className: "sparta-branch-div-icon",
       iconSize: [14, 14],
       iconAnchor: [7, 7],
@@ -118,7 +121,7 @@ export function getBranchFlagIconOptions(
     <div class="sparta-branch-marker group cursor-pointer select-none flex flex-col items-center">
       <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-card text-card-foreground border ${borderClass} shadow-xs transition-transform duration-150 motion-reduce:transition-none group-hover:scale-105">
         <span class="size-2 rounded-full ${fill} shrink-0"></span>
-        <span class="text-[12px] font-semibold text-foreground whitespace-nowrap max-w-[95px] truncate" title="${branchName}">${branchName}</span>
+        <span class="text-[12px] font-semibold text-foreground whitespace-nowrap max-w-[95px] truncate" title="${branchTitle}">${branchName}</span>
         <span class="text-[11px] font-mono font-medium px-1.5 py-0.5 rounded border border-border bg-muted text-foreground whitespace-nowrap">${metricText}</span>
       </div>
       <div class="w-0 h-0 border-x-4 border-x-transparent border-t-5 border-t-card -mt-px"></div>

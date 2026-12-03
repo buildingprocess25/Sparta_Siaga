@@ -22,7 +22,8 @@ export interface StoredFileRecord {
 }
 
 export interface StoredFileRegistry {
-  register(record: Omit<StoredFileRecord, "syncAttempts" | "lastError">): Promise<void>;
+  /** Resolves false when nothing was recorded because the table does not exist yet. */
+  register(record: Omit<StoredFileRecord, "syncAttempts" | "lastError">): Promise<boolean>;
   find(storageKey: string): Promise<StoredFileRecord | null>;
   listPending(limit: number): Promise<StoredFileRecord[]>;
   markSynced(storageKey: string, driveFileId: string, driveFolderId: string, keepLocalPath: string | null): Promise<void>;
@@ -76,8 +77,10 @@ export function createStoredFileRegistry(pool: Pick<Pool, "query"> = getDbPool()
           [r.storageKey, r.category, r.reportId, r.mimeType, r.fileSize, r.originalName, r.branch, r.locationName,
             r.driveFileId, r.driveFolderId, r.syncStatus, r.localPath]
         );
+        return true;
       } catch (error) {
         if (!isMissingTable(error)) throw error;
+        return false;
       }
     },
     async find(storageKey) {

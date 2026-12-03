@@ -4,7 +4,9 @@
  */
 
 import { formatReportDate, getHoAttentionReasons, getReportTarget, reportStatusLabel } from "@/lib/ho-report-monitoring";
-import { renderReportPdf, type Pair, type ReportPdfPhoto, type ReportPdfSection, type ReportPdfSignature } from "@/lib/pdf/report-layout";
+import { renderReportPdf, type Pair, type ReportPdfModel, type ReportPdfPhoto, type ReportPdfSection, type ReportPdfSignature } from "@/lib/pdf/report-layout";
+
+type ExistingPhotos = ReportPdfModel["existingPhotos"];
 import { IncidentRecord, MilestoneRecord, MILESTONE_ORDER, MILESTONE_CONFIG, type TimelineEvent } from "@/types/incident";
 
 export type { ReportPdfPhoto } from "@/lib/pdf/report-layout";
@@ -204,13 +206,18 @@ export function finalReportSignatures(report: IncidentRecord): ReportPdfSignatur
 }
 
 /** Laporan Awal: kondisi lapangan dan persetujuan awal. Bukan bukti penyelesaian pekerjaan. */
-export async function generateInitialReportPdf(report: IncidentRecord, photos: ReportPdfPhoto[] = []): Promise<Buffer> {
+export async function generateInitialReportPdf(
+  report: IncidentRecord,
+  photos: ReportPdfPhoto[] = [],
+  existingPhotos: ExistingPhotos = null
+): Promise<Buffer> {
   return renderReportPdf({
     title: "Laporan Awal Pemeriksaan Kondisi Lapangan",
     statusLine: `Laporan Awal · Status: ${reportStatusLabel(report.status)}`,
     statusTone: "progress",
     meta: metaFor(report, report.verification?.confirmedBy),
     sections: [disasterSection(report), ...inspectionSection(report), bnmSection(report)],
+    existingPhotos,
     photosTitle: "Bukti Foto Laporan & Pemeriksaan Lapangan",
     photos,
     footerNote: "SPARTA SIAGA · Bukan bukti penyelesaian pekerjaan (penutupan kasus memakai Laporan Final).",
@@ -218,7 +225,11 @@ export async function generateInitialReportPdf(report: IncidentRecord, photos: R
 }
 
 /** Ringkasan monitoring untuk HO dan cabang. Bukan persetujuan, penutupan, atau bukti selesai. */
-export async function generateMonitoringReportPdf(report: IncidentRecord, photos: ReportPdfPhoto[] = []): Promise<Buffer> {
+export async function generateMonitoringReportPdf(
+  report: IncidentRecord,
+  photos: ReportPdfPhoto[] = [],
+  existingPhotos: ExistingPhotos = null
+): Promise<Buffer> {
   const target = getReportTarget(report);
   const issues = getHoAttentionReasons(report);
   const latest = (report.timeline || []).slice(-6);
@@ -256,6 +267,7 @@ export async function generateMonitoringReportPdf(report: IncidentRecord, photos
         lines: issues.length ? issues.map((i) => `- ${i}`) : ["Tidak ada kondisi khusus yang teridentifikasi oleh aturan monitoring."],
       },
     ],
+    existingPhotos,
     photosTitle: "Bukti Foto Pemeriksaan",
     photos,
     footerNote: "SPARTA SIAGA · Ringkasan pemantauan internal, bukan persetujuan maupun bukti penyelesaian.",
@@ -282,7 +294,8 @@ function defaultMilestones(report: IncidentRecord): MilestoneRecord[] {
 export async function generateFinalReportPdf(
   report: IncidentRecord,
   milestones: MilestoneRecord[] = [],
-  photos: ReportPdfPhoto[] = []
+  photos: ReportPdfPhoto[] = [],
+  existingPhotos: ExistingPhotos = null
 ): Promise<Buffer> {
   const list = milestones.length > 0 ? milestones : defaultMilestones(report);
   const closing = lastTimeline(report, ["Laporan Ditutup", "Persetujuan Final"]);
@@ -328,6 +341,7 @@ export async function generateFinalReportPdf(
         ],
       },
     ],
+    existingPhotos,
     photosTitle: "Bukti Foto Pemeriksaan & Milestone",
     photos,
     signatures: finalReportSignatures(report),

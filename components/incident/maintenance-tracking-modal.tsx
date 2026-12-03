@@ -40,6 +40,7 @@ import { AppDialog } from "@/components/shared/app-dialog";
 import { MilestoneProgressionCard } from "./milestone-progression-card";
 import { getReportSourceInfo } from "@/lib/display-formatters";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { ExistingStorePhotos } from "./existing-store-photos";
 
 interface MaintenanceTrackingModalProps {
   incident: IncidentRecord | null;
@@ -956,6 +957,9 @@ export function MaintenanceTrackingModal({
                   </div>
                 )}
               </div>
+
+              {/* EXISTING STORE PHOTOS (STORE PHOTOS archive) */}
+              <ExistingStorePhotos reportId={incident.id} onPreview={(photo) => setPreviewPhoto(photo)} />
 
               {/* MILESTONE & PROGRESS DOCUMENTATION */}
               <MilestoneProgressionCard

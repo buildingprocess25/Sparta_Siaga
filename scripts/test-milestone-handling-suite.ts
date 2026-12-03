@@ -17,6 +17,7 @@ import {
 import {
   getMilestones,
   submitMilestoneDocument,
+  checkMilestoneCompleteness,
   requestMilestoneRevision,
 } from "../lib/milestone-service";
 import { CompletionApprovalService } from "../lib/completion-approval-service";
@@ -53,6 +54,8 @@ function setupIsolatedEnvironment(): { rawUrl: string; host: string; dbName: str
   }
 
   process.env.DATABASE_URL = isolatedUrl;
+  // .env.local points at the real Drive root; test uploads must stay on the volume.
+  process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID = "";
   process.env.DATABASE_SSL_MODE = "require";
 
   return {
@@ -156,6 +159,15 @@ async function runSuite() {
     branch: "BANDUNG",
   };
 
+  const bmcBandung: UserContext = {
+    id: "usr_bmc_bdg",
+    name: "Citra Koordinator",
+    role: "bmc",
+    systemRole: "USER",
+    scope: "BRANCH",
+    branch: "BANDUNG",
+  };
+
   const bmBandung: UserContext = {
     id: "usr_bm_bdg",
     name: "Hartono Branch Manager",
@@ -219,7 +231,7 @@ async function runSuite() {
       });
       recordTest(1, "Laporan belum disetujui BM tidak dapat memulai progres", "FAIL", "Submit diterima padahal belum disetujui BM!");
     } catch (err: any) {
-      if (err.message.includes("belum disetujui awal oleh")) {
+      if (err.message.includes("Progres operasional terkunci")) {
         test1Passed = true;
         recordTest(1, "Laporan belum disetujui BM tidak dapat memulai progres", "PASS", `Ditolak dengan pesan: "${err.message}"`);
       } else {
@@ -315,7 +327,7 @@ async function runSuite() {
         originalFilename: "ceklis.pdf",
       });
     } catch (err: any) {
-      if (err.message.includes("Laporan Warehouse/DC hanya dapat ditangani oleh petugas BES")) {
+      if (err.message.includes("hanya dapat dilakukan oleh BES")) {
         wrongTkpRejected = true;
       }
     }
@@ -346,7 +358,7 @@ async function runSuite() {
         originalFilename: "ceklis.pdf",
       });
     } catch (err: any) {
-      if (err.message.includes("Petugas BES tidak berwenang menangani laporan gerai Toko")) {
+      if (err.message.includes("hanya dapat dilakukan oleh BMS")) {
         tokoRejectedForBes = true;
       }
     }
@@ -441,7 +453,7 @@ async function runSuite() {
     if (retrievedFile && retrievedFile.buffer.length === pdfBuf.length) {
       recordTest(5, "Bukti PDF dan JPEG dapat disimpan dan diakses kembali", "PASS", `Tersimpan di private persistent storage (${stage1DocKey}), ukuran: ${retrievedFile.fileSize} bytes.`);
     } else {
-      recordTest(5, "Bukti PDF dan JPEG dapat disimpan dan diakses kembali", "FAIL", "Berkas gagal diambil kembali.");
+      recordTest(5, "Bukti PDF dan JPEG dapat disimpan dan diakses kembali", "FAIL", `Berkas gagal diambil kembali (key=${stage1DocKey}, diambil=${retrievedFile?.buffer.length ?? "null"}, asli=${pdfBuf.length}).`);
     }
   } catch (e: any) {
     recordTest(5, "Bukti PDF dan JPEG dapat disimpan dan diakses kembali", "FAIL", e.message);
@@ -450,30 +462,27 @@ async function runSuite() {
   // ===========================================================================
   // TEST 6: Tahapan tidak dapat dilewati atau disubmit berulang secara tidak sah
   // ===========================================================================
+  // Milestones may be uploaded in any order (milestone-service step 6); skipping is caught at final
+  // approval instead, where checkMilestoneCompleteness still demands all 5 documents.
   try {
-    let skipRejected = false;
-    try {
-      // Mencoba langsung submit SPK (50%) padahal Estimasi (25%) belum disubmit
-      await submitMilestoneDocument({
-        reportId: testIdToko,
-        stageKey: "SPK",
-        actor: bmsBandung,
-        fileBuffer: createSamplePdfBuffer(),
-        originalFilename: "spk_langsung.pdf",
-      });
-    } catch (err: any) {
-      if (err.message.includes("belum dapat dikerjakan. Milestone sebelumnya")) {
-        skipRejected = true;
-      }
-    }
+    await submitMilestoneDocument({
+      reportId: testIdDc,
+      stageKey: "SPK",
+      actor: besBandung,
+      fileBuffer: createSamplePdfBuffer(),
+      originalFilename: "spk_langsung.pdf",
+    });
+    const completeness = await checkMilestoneCompleteness(testIdDc);
+    const missingSkipped = completeness.missingDocuments.some((d) => d.includes("Estimasi")) &&
+      completeness.missingDocuments.some((d) => d.includes("Approve Proxy"));
 
-    if (skipRejected) {
-      recordTest(6, "Tahapan tidak dapat dilewati secara tidak sah", "PASS", "Lompatan ke SPK ditolak karena milestone sebelumnya belum selesai.");
+    if (!completeness.isDocumentComplete && missingSkipped) {
+      recordTest(6, "Tahapan yang dilewati tetap tercatat belum lengkap", "PASS", `SPK boleh diunggah lebih dulu; masih kurang: ${completeness.missingDocuments.join(", ")}.`);
     } else {
-      recordTest(6, "Tahapan tidak dapat dilewati secara tidak sah", "FAIL", "Lompatan tahap tidak terdeteksi!");
+      recordTest(6, "Tahapan yang dilewati tetap tercatat belum lengkap", "FAIL", `Kelengkapan tidak mendeteksi tahap terlewat: ${JSON.stringify(completeness)}`);
     }
   } catch (e: any) {
-    recordTest(6, "Tahapan tidak dapat dilewati secara tidak sah", "FAIL", e.message);
+    recordTest(6, "Tahapan yang dilewati tetap tercatat belum lengkap", "FAIL", e.message);
   }
 
   // ===========================================================================
@@ -584,7 +593,7 @@ async function runSuite() {
         notes: "BMS approve sendiri",
       });
     } catch (err: any) {
-      if (err.message.includes("Building & Maintenance Manager") || err.message.includes("Branch Manager")) {
+      if (err.code === "ROLE_MISMATCH") {
         bmsSelfApprovalBlocked = true;
       }
     }
@@ -603,7 +612,12 @@ async function runSuite() {
   // ===========================================================================
   try {
     let emptyReasonBlocked = false;
-    let revisionSuccess = false;
+
+    await CompletionApprovalService.approveByCoordinator({
+      reportId: testIdToko,
+      actor: bmcBandung as any,
+      notes: "Hasil pekerjaan diverifikasi BMC.",
+    });
 
     // A. Revisi tanpa alasan -> Ditolak
     try {
@@ -613,7 +627,7 @@ async function runSuite() {
         reason: "",
       });
     } catch (err: any) {
-      if (err.message.includes("Alasan penolakan / revisi wajib diisi")) {
+      if (err.status === 400 && /alasan/i.test(err.message)) {
         emptyReasonBlocked = true;
       }
     }
@@ -670,6 +684,18 @@ async function runSuite() {
     recordTest(12, "Revisi mempertahankan bukti dan histori sebelumnya", "FAIL", e.message);
   }
 
+  // Test 15 needs a report waiting for the BM; a closed report is refused before any role check.
+  let hoBlockedFromOperationalApproval = false;
+  let crossBranchBmBlocked = false;
+  const bmCirebon: UserContext = {
+    id: "usr_bm_crb",
+    name: "BMM Cirebon",
+    role: "bm",
+    systemRole: "USER",
+    scope: "BRANCH",
+    branch: "CIREBON",
+  };
+
   // ===========================================================================
   // TEST 13: Persetujuan BM mengubah laporan menjadi CLOSED
   // ===========================================================================
@@ -681,11 +707,36 @@ async function runSuite() {
       notes: "Pengajuan ulang setelah revisi berkas serah terima selesai.",
     });
 
-    // BM approve
-    const closedIncident = await CompletionApprovalService.approveByManager({
+    await CompletionApprovalService.approveByCoordinator({
+      reportId: testIdToko,
+      actor: bmcBandung as any,
+      notes: "Revisi serah terima diverifikasi BMC.",
+    });
+
+    try {
+      await CompletionApprovalService.approveByManager({ reportId: testIdToko, actor: hoAdmin as any, notes: "HO mencoba approve" });
+    } catch (err: any) {
+      hoBlockedFromOperationalApproval = err.code === "HO_MANAGER_SUBSTITUTION_BLOCKED";
+    }
+    try {
+      await CompletionApprovalService.approveByManager({ reportId: testIdToko, actor: bmCirebon as any, notes: "BM Cirebon mencoba approve laporan Bandung" });
+    } catch (err: any) {
+      crossBranchBmBlocked = err.code === "BRANCH_SCOPE_VIOLATION";
+    }
+
+    // Final approval and Case Close are two separate BM actions.
+    const approvedIncident = await CompletionApprovalService.approveByManager({
       reportId: testIdToko,
       actor: bmBandung as any,
-      notes: "Seluruh pekerjaan fisik dan administrasi telah lengkap. Laporan resmi ditutup.",
+      notes: "Seluruh pekerjaan fisik dan administrasi telah lengkap.",
+    });
+    if (approvedIncident.status !== "approved_pending_close") {
+      throw new Error(`Final approval menghasilkan status '${approvedIncident.status}', bukan approved_pending_close.`);
+    }
+    const closedIncident = await CompletionApprovalService.closeCase({
+      reportId: testIdToko,
+      actor: bmBandung as any,
+      notes: "Laporan resmi ditutup.",
     });
 
     const isClosed = closedIncident.status === "closed";
@@ -718,42 +769,6 @@ async function runSuite() {
   // TEST 15: Pembatasan akses cabang dan HO tetap benar
   // ===========================================================================
   try {
-    let hoBlockedFromOperationalApproval = false;
-    let crossBranchBmBlocked = false;
-
-    const bmCirebon: UserContext = {
-      id: "usr_bm_crb",
-      name: "BMM Cirebon",
-      role: "bm",
-      systemRole: "USER",
-      scope: "BRANCH",
-      branch: "CIREBON",
-    };
-
-    try {
-      await CompletionApprovalService.approveByManager({
-        reportId: testIdToko,
-        actor: hoAdmin as any,
-        notes: "HO mencoba approve",
-      });
-    } catch (err: any) {
-      if (err.message.includes("Head Office (HO) tidak dapat menggantikan kewenangan")) {
-        hoBlockedFromOperationalApproval = true;
-      }
-    }
-
-    try {
-      await CompletionApprovalService.approveByManager({
-        reportId: testIdToko,
-        actor: bmCirebon as any,
-        notes: "BM Cirebon mencoba approve laporan Bandung",
-      });
-    } catch (err: any) {
-      if (err.message.includes("hanya berlaku untuk cabang sendiri")) {
-        crossBranchBmBlocked = true;
-      }
-    }
-
     if (hoBlockedFromOperationalApproval && crossBranchBmBlocked) {
       recordTest(15, "Pembatasan akses cabang dan HO tetap benar", "PASS", "HO diblokir dari persetujuan operasional, dan cross-branch BMM diblokir antar cabang.");
     } else {

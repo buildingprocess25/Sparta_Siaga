@@ -145,7 +145,14 @@ export async function storeFile(
 
   try {
     const { fileId, folderId } = await uploadRecord(deps, config, base, input.buffer);
-    await registry.register({ ...base, driveFileId: fileId, driveFolderId: folderId, syncStatus: "SYNCED", localPath: null });
+    const recorded = await registry.register({ ...base, driveFileId: fileId, driveFolderId: folderId, syncStatus: "SYNCED", localPath: null });
+    if (!recorded) {
+      // Without a registry row readers only look at the volume, so the local copy must stay and the Drive copy would be unreachable.
+      await deps.discard(fileId).catch((e) =>
+        console.warn(`[stored-files] Gagal membuang file Drive tanpa registry ${fileId}:`, (e as Error)?.message)
+      );
+      return "LOCAL_ONLY";
+    }
     await moveIntoCache(deps, input.storageKey, input.localPath).catch(() => {});
     return "SYNCED";
   } catch (error) {
