@@ -18,7 +18,15 @@ import {
   sendHoApprovalNotificationEmail,
   EmailSendResult,
 } from "./email-service";
-import { getRuntimeConfig } from "./runtime-config";
+import fs from "node:fs";
+import path from "node:path";
+import { getAppBaseUrl } from "./notification-service";
+import {
+  buildHoApprovalEmailSubject,
+  generateHoApprovalEmailHtml as renderHoApprovalEmailHtml,
+  generateHoApprovalEmailText,
+  type HoApprovalEmailLogos,
+} from "./ho-approval-email-template";
 import { isDevelopmentReadOnlyMode } from "./environment-policy";
 
 export interface HoApprovalRecipient {
@@ -90,163 +98,34 @@ export async function getAuthorizedHoRecipients(): Promise<HoApprovalRecipient[]
 }
 
 /**
- * Format disaster type to Indonesian label
- */
-function formatDisasterTypeLabel(disasterType: string): string {
-  const map: Record<string, string> = {
-    earthquake: "Gempa Bumi",
-    flood: "Banjir",
-    fire: "Kebakaran",
-    theft: "Pencurian",
-    heavy_rain: "Hujan Lebat / Cuaca Ekstrem",
-    strong_wind: "Angin Kencang / Puting Beliung",
-    severe_building_damage: "Kerusakan Bangunan Fisik",
-    other: "Kejadian Darurat Lainnya",
-  };
-  return map[disasterType] || disasterType;
-}
-
-/**
- * Generates an executive, accessible HTML email template for Head Office notification.
+ * HO approval email (SPARTA Maintenance style). Templates live in ho-approval-email-template.ts.
  */
 export function generateHoApprovalEmailHtml(
   event: ReportApprovalEvent,
-  recipientName?: string
+  recipientName?: string,
+  logos?: HoApprovalEmailLogos
 ): string {
-  const { appUrl } = getRuntimeConfig();
-  const baseUrl = appUrl ? appUrl.origin : "http://localhost:3000";
-  const reportUrl = `${baseUrl}/reports?search=${encodeURIComponent(event.reportId)}`;
-
-  const isAffected = event.decision === "approved";
-  const statusBadgeBg = isAffected ? "#dc2626" : "#16a34a";
-  const statusText = isAffected
-    ? "TERDAMPAK: Siap Tindak Lanjut SPARTA Maintenance"
-    : "AMAN: Operasional Normal Terkonfirmasi";
-
-  const disasterLabel = formatDisasterTypeLabel(event.disasterType);
-
-  return `<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Laporan Resmi BnM: ${event.reportId}</title>
-</head>
-<body style="margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0f172a; color: #f8fafc;">
-  <div style="max-width: 620px; margin: 0 auto; background-color: #1e293b; border: 1px solid #334155; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);">
-    
-    <!-- Top Brand Header -->
-    <div style="background-color: #1D5AA6; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between;">
-      <div style="color: #ffffff; font-size: 16px; font-weight: 800; letter-spacing: 0.5px;">
-        SPARTA SIAGA · HEAD OFFICE ALERT
-      </div>
-      <div style="background-color: rgba(255,255,255,0.2); color: #ffffff; padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 600;">
-        Pusat Komando HO
-      </div>
-    </div>
-
-    <!-- Main Content -->
-    <div style="padding: 24px;">
-      
-      <!-- Greeting & Summary -->
-      ${recipientName ? `<p style="font-size: 14px; color: #94a3b8; margin: 0 0 12px 0;">Yth. Bapak/Ibu <strong>${recipientName}</strong>,</p>` : ""}
-      <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6; margin: 0 0 20px 0;">
-        Laporan kebencanaan telah selesai diperiksa oleh petugas lapangan dan <strong>resmi dikonfirmasi oleh Branch Building & Maintenance (BnM) Manajer</strong>.
-      </p>
-
-      <!-- Decision Status Banner -->
-      <div style="background-color: ${statusBadgeBg}; color: #ffffff; padding: 12px 16px; border-radius: 8px; font-weight: bold; font-size: 14px; text-align: center; margin-bottom: 24px; letter-spacing: 0.3px;">
-        STATUS KEPUTUSAN: ${statusText}
-      </div>
-
-      <!-- Report Details Table -->
-      <div style="background-color: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8; width: 140px;">No. Tiket / ID:</td>
-            <td style="padding: 6px 0; color: #f8fafc; font-weight: 600; font-family: monospace;">${event.reportId}</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8;">Gerai / Fasilitas:</td>
-            <td style="padding: 6px 0; color: #f8fafc; font-weight: 600;">${event.storeName} (${event.storeId})</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8;">Cabang / Wilayah:</td>
-            <td style="padding: 6px 0; color: #f8fafc;">Cabang ${event.branch}${event.locationCity ? ` (${event.locationCity})` : ""}</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8;">Jenis Kejadian:</td>
-            <td style="padding: 6px 0; color: #f8fafc;">${disasterLabel}</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8;">Dikonfirmasi Oleh:</td>
-            <td style="padding: 6px 0; color: #38bdf8; font-weight: 600;">${event.decidedBy.name} (${event.decidedBy.role.toUpperCase()})</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8;">Waktu Keputusan:</td>
-            <td style="padding: 6px 0; color: #f8fafc;">${event.decidedAt}</td>
-          </tr>
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8;">Bukti Lapangan:</td>
-            <td style="padding: 6px 0; color: #f8fafc;">${event.evidenceCount} foto dokumentasi terlampir</td>
-          </tr>
-          ${event.decisionNotes ? `
-          <tr>
-            <td style="padding: 6px 0; color: #94a3b8; vertical-align: top;">Catatan BnM:</td>
-            <td style="padding: 6px 0; color: #fde047; font-style: italic;">"${event.decisionNotes}"</td>
-          </tr>` : ""}
-        </table>
-      </div>
-
-      <!-- Action Button -->
-      <div style="text-align: center; margin-bottom: 24px;">
-        <a href="${reportUrl}" style="background-color: #1D5AA6; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 13px; display: inline-block; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);">
-          Buka Laporan di SPARTA Siaga &rarr;
-        </a>
-      </div>
-
-      <!-- Governance & Read-Only Notice -->
-      <div style="background-color: #1e293b; border-left: 4px solid #38bdf8; padding: 12px 16px; border-radius: 0 6px 6px 0; margin-bottom: 20px;">
-        <p style="font-size: 12px; color: #94a3b8; margin: 0; line-height: 1.5;">
-          <strong>Hak Akses Head Office (Read-Only):</strong> Sesuai Blueprint SOP Kebencanaan, akun Head Office memiliki wewenang pemantauan nasional terhadap laporan yang telah dikonfirmasi oleh cabang. Tindakan operasional perbaikan diserahkan kepada tim pemeliharaan cabang terkait.
-        </p>
-      </div>
-
-      <p style="font-size: 11px; color: #64748b; margin: 0; text-align: center; line-height: 1.4;">
-        Email ini dikirim secara otomatis oleh SPARTA Siaga.<br>
-        PT Sumber Alfaria Trijaya Tbk. · Sistem Siaga Bencana Nasional
-      </p>
-
-    </div>
-  </div>
-</body>
-</html>`;
+  return renderHoApprovalEmailHtml(event, recipientName, getAppBaseUrl(), logos);
 }
 
 /**
- * Generates an honest plain text version of the HO approval notification email.
+ * Header logos sent as inline attachments, so Outlook and other clients that block remote
+ * images still show them. Falls back to public URLs when the files are not on disk.
  */
-export function generateHoApprovalEmailText(event: ReportApprovalEvent): string {
-  const isAffected = event.decision === "approved";
-  const statusLabel = isAffected ? "TERDAMPAK" : "AMAN";
-  const disasterLabel = formatDisasterTypeLabel(event.disasterType);
-
-  return `[SPARTA SIAGA] PEMBERITAHUAN RESMI HEAD OFFICE (HO)
-================================================================================
-No. Tiket:      ${event.reportId}
-Status:         ${statusLabel}
-Gerai:          ${event.storeName} (${event.storeId})
-Cabang:         ${event.branch}${event.locationCity ? ` (${event.locationCity})` : ""}
-Jenis Kejadian: ${disasterLabel}
-Dikonfirmasi:   BnM Manajer ${event.decidedBy.name} (${event.decidedBy.role.toUpperCase()})
-Waktu:          ${event.decidedAt}
-Bukti Foto:     ${event.evidenceCount} foto dokumentasi
-${event.decisionNotes ? `Catatan BnM:    ${event.decisionNotes}\n` : ""}
-Pemberitahuan otomatis ini diterbitkan setelah konfirmasi resmi dari BnM Manajer.
-Akun Head Office memiliki hak akses pemantauan (Read-Only) secara nasional.
-================================================================================
-Sistem Siaga Bencana · PT Sumber Alfaria Trijaya Tbk.`;
+function brandLogoAttachments(): { logos?: HoApprovalEmailLogos; attachments?: Array<{ filename: string; path: string; cid: string }> } {
+  const dir = path.join(process.cwd(), "public", "brand");
+  const files = [
+    { filename: "alfamart_logo.png", cid: "siaga-logo-alfamart" },
+    { filename: "building_logo.png", cid: "siaga-logo-sparta" },
+  ].map((f) => ({ ...f, path: path.join(dir, f.filename) }));
+  if (!files.every((f) => fs.existsSync(f.path))) return {};
+  return {
+    logos: { alfamart: `cid:${files[0].cid}`, sparta: `cid:${files[1].cid}` },
+    attachments: files,
+  };
 }
+
+export { generateHoApprovalEmailText };
 
 /**
  * Process a single outbox row, dispatching emails to all authorized HO recipients,
@@ -265,7 +144,8 @@ async function processSingleOutboxRow(
   const currentPayload = typeof row.payload === "string" ? JSON.parse(row.payload) : (row.payload || {});
   const currentRetryCount: number = currentPayload.retryCount || 0;
 
-  const subject = `[SPARTA SIAGA] Laporan Resmi BnM: ${event.reportId} - ${event.storeName} (${event.branch}) - ${event.decision === "approved" ? "TERDAMPAK" : "AMAN"}`;
+  const subject = buildHoApprovalEmailSubject(event);
+  const brand = brandLogoAttachments();
 
   for (const recipient of recipients) {
     // 1. Idempotency check: check if email was already recorded in report_distributions
@@ -287,7 +167,7 @@ async function processSingleOutboxRow(
     }
 
     // 2. Dispatch email
-    const html = generateHoApprovalEmailHtml(event, recipient.name);
+    const html = generateHoApprovalEmailHtml(event, recipient.name, brand.logos);
     const text = generateHoApprovalEmailText(event);
 
     const sendRes: EmailSendResult = await sendHoApprovalNotificationEmail({
@@ -297,6 +177,7 @@ async function processSingleOutboxRow(
       text,
       reportId: event.reportId,
       branch: event.branch,
+      attachments: brand.attachments,
     });
 
     dispatches.push({
@@ -487,6 +368,7 @@ export async function processReportApprovalOutbox(options?: {
         evidenceCount: row.evidence_count,
         publishedToHo: row.published_to_ho,
         createdAt: row.created_at,
+        source: (typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload)?.source,
       };
 
       const outboxRes = await processSingleOutboxRow(client, row, event, recipients);

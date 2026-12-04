@@ -12,9 +12,14 @@ export const MAX_EXISTING_PHOTOS = 12;
 const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|heic|heif)$/i;
 
 export function parseStoreFolderName(name: string): { code: string; storeName: string } | null {
-  const match = name.trim().match(/^([A-Za-z0-9]{2,12})\s*_\s*(.*)$/);
-  if (!match) return null;
-  return { code: match[1].toUpperCase(), storeName: match[2].trim() };
+  const trimmed = name.trim();
+  const underscored = trimmed.match(/^([A-Za-z0-9]{2,12})\s*_\s*(.*)$/);
+  if (underscored) return { code: underscored[1].toUpperCase(), storeName: underscored[2].trim() };
+  // Some folders use a space instead ("B849 RJAWALI"). Only a 4-character code with a digit
+  // counts, so plain words like "Folder tanpa nama" are not mistaken for a store.
+  const spaced = trimmed.match(/^([A-Za-z0-9]{4})\s+(\S.*)$/);
+  if (spaced && /\d/.test(spaced[1])) return { code: spaced[1].toUpperCase(), storeName: spaced[2].trim() };
+  return null;
 }
 
 export function isExistingPhotoFile(name: string, mimeType?: string | null): boolean {

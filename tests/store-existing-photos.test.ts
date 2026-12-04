@@ -24,6 +24,12 @@ test("folder and file names follow the STORE PHOTOS naming", () => {
   assert.deepEqual(parseStoreFolderName("KG13_RASUNA SAID 38"), { code: "KG13", storeName: "RASUNA SAID 38" });
   assert.deepEqual(parseStoreFolderName("j910_ANGKE JAYA 3"), { code: "J910", storeName: "ANGKE JAYA 3" });
   assert.equal(parseStoreFolderName("CIKOKOL"), null);
+  // Some folders use a space instead of the underscore (seen in Regional 2/BANDUNG).
+  assert.deepEqual(parseStoreFolderName("B849 RJAWALI"), { code: "B849", storeName: "RJAWALI" });
+  assert.deepEqual(parseStoreFolderName("Jb03 Cikuda wanaherang"), { code: "JB03", storeName: "Cikuda wanaherang" });
+  assert.equal(parseStoreFolderName("Folder tanpa nama"), null);
+  assert.equal(parseStoreFolderName("1_tampak depan"), null);
+  assert.equal(parseStoreFolderName("Ko"), null);
 
   assert.deepEqual(parseExistingPhotoFileName("1_Tampak Depan .jpg"), { order: 1, caption: "Tampak Depan" });
   assert.deepEqual(parseExistingPhotoFileName("4_Area sales Dari Kasir.JPG"), { order: 4, caption: "Area sales Dari Kasir" });
@@ -75,6 +81,31 @@ test("index walks Regional/Cabang/Toko and saves one set per store code", async 
   assert.deepEqual(kg13.map((r) => r.caption).sort(), ["Gudang - Rak", "Area Toilet", "Tampak Depan"].sort());
   assert.ok(kg13.every((r) => r.branchFolder === "CIKOKOL" && r.storeFolderName === "KG13_RASUNA SAID 38"));
   assert.deepEqual(saved.get("J630"), [], "an empty folder clears rows from an earlier run");
+});
+
+test("a store code in two folders keeps only the folder with more photos", async () => {
+  const tree: Record<string, DriveChild[]> = {
+    root: [folder("r2", "Regional 2")],
+    r2: [folder("b2", "BANDUNG")],
+    b2: [folder("old", "V879_TALAGA KULON"), folder("new", "V879_TALAGA KULON FRC"), folder("sp", "B849 RJAWALI")],
+    old: [file("o1", "1_Tampak Depan.jpg")],
+    new: [file("n1", "1_Tampak Depan.jpg"), file("n2", "2_Area Sales.jpg")],
+    sp: [file("p1", "1_Tampak Depan.jpg")],
+  };
+  const saved = new Map<string, ExistingPhotoRow[]>();
+  const result = await indexStorePhotos(
+    { rootFolderId: "root", dryRun: false },
+    {
+      listChildren: async (id: string) => tree[id] ?? [],
+      saveStore: async (code: string, rows: ExistingPhotoRow[]) => void saved.set(code, rows),
+      knownStoreCodes: async () => new Set(["V879", "B849"]),
+    }
+  );
+  assert.deepEqual((saved.get("V879") ?? []).map((r) => r.driveFileId).sort(), ["n1", "n2"]);
+  assert.equal(result.photos, 3, "the skipped folder's photos are not counted");
+  assert.equal(result.duplicateCodes.length, 1);
+  assert.ok(result.duplicateCodes[0].includes("dipakai: Regional 2/BANDUNG/V879_TALAGA KULON FRC"), result.duplicateCodes[0]);
+  assert.deepEqual((saved.get("B849") ?? []).map((r) => r.driveFileId), ["p1"]);
 });
 
 test("PDF block holds the store's photos with Drive captions, cached after the first download", async () => {

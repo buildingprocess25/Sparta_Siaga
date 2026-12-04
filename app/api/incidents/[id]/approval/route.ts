@@ -191,6 +191,16 @@ export async function POST(request: Request, { params }: RouteContext) {
           evidenceCount: (updatedVerification.photos?.length ?? 0) + (updatedVerification.evidenceDetails?.length ?? 0),
           publishedToHo: true,
           createdAt: new Date().toISOString(),
+          source: {
+            earthquakeSource: report.earthquakeSource,
+            magnitude: report.disasterMetadata?.magnitude,
+            depth: report.disasterMetadata?.depth,
+            distanceKm: report.disasterMetadata?.distanceKm,
+            place: report.disasterMetadata?.place,
+            time: report.disasterMetadata?.time,
+            reporterName: report.reporter?.name,
+            reporterRole: report.reporter?.role ?? undefined,
+          },
         },
       });
 

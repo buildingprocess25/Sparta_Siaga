@@ -488,13 +488,13 @@ async function runPhase3TestSuite() {
   const htmlContainsStore = htmlContent.includes("Toko Bandung Pasteur");
   const htmlContainsDecider = htmlContent.includes("Bambang BnM");
   const htmlContainsStatus = htmlContent.includes("TERDAMPAK");
-  const htmlContainsReadOnlyNotice = htmlContent.includes("Read-Only");
+  const htmlContainsReportLink = htmlContent.includes("/reports?search=INC-TEST-PH3-EMAIL");
 
   record(
     "EMAIL-02",
     "HO Approval Email HTML template generates with all required metadata",
-    htmlContainsReportId && htmlContainsStore && htmlContainsDecider && htmlContainsStatus && htmlContainsReadOnlyNotice,
-    `Contains reportId: ${htmlContainsReportId}, store: ${htmlContainsStore}, decider: ${htmlContainsDecider}, readOnlyNotice: ${htmlContainsReadOnlyNotice}`
+    htmlContainsReportId && htmlContainsStore && htmlContainsDecider && htmlContainsStatus && htmlContainsReportLink,
+    `Contains reportId: ${htmlContainsReportId}, store: ${htmlContainsStore}, decider: ${htmlContainsDecider}, reportLink: ${htmlContainsReportLink}`
   );
 
   // ============================================================================

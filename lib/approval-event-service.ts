@@ -36,6 +36,19 @@ export interface ReportApprovalEvent {
   evidenceCount: number;
   publishedToHo: boolean;
   createdAt: string;
+  /** Where the report came from, for the HO email: earthquake data or the person who reported it. */
+  source?: ReportApprovalSource;
+}
+
+export interface ReportApprovalSource {
+  earthquakeSource?: string;
+  magnitude?: number;
+  depth?: string;
+  distanceKm?: number;
+  place?: string;
+  time?: string;
+  reporterName?: string;
+  reporterRole?: string;
 }
 
 // In-memory audit registry of recorded approval events for fast test lookup and runtime cache

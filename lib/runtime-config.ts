@@ -49,6 +49,8 @@ export interface EmailConfig {
   smtpSecure: boolean;
   smtpFrom: string;
   approvedTestRecipients: string[];
+  /** When set, every outgoing email goes to this address instead (testing with real flows). */
+  redirectAllTo?: string;
 }
 
 export interface RuntimeConfig {
@@ -421,6 +423,7 @@ export function getEmailConfig(env: NodeJS.ProcessEnv, nodeEnv: NodeEnvironment)
     smtpSecure,
     smtpFrom,
     approvedTestRecipients,
+    redirectAllTo: getEnvValue(env, "EMAIL_REDIRECT_ALL_TO", nodeEnv)?.trim().toLowerCase() || undefined,
   };
 }
 

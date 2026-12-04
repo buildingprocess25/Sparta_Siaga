@@ -34,6 +34,7 @@ import {
   requestDesktopNotificationPermission,
 } from "@/lib/desktop-notification";
 import { isDummyClientMode, withAppBasePath } from "@/lib/app-base-path";
+import { isAlertForViewer, type AlertViewer } from "@/lib/disaster-alert-audience";
 
 export default function SiagaLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -83,11 +84,16 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
   const [permissionState, setPermissionState] = useState<NotificationPermission>("default");
   const [monitoredBranch, setMonitoredBranch] = useState<string>("all");
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  // Read by the polling effect, which must not restart on every session refresh.
+  const currentUserRef = useRef<AlertViewer | null>(null);
   const hasLoadedNotificationFeedRef = useRef(false);
   const [flyToTarget, setFlyToTarget] = useState<{ lat: number; lng: number; zoom?: number } | null>(null);
 
   // Load incidents from database API on mount
   const [currentUser, setCurrentUser] = useState<any>(null);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
   const [isReadOnlyMode, setIsReadOnlyMode] = useState(false);
   const inFlightCheckRef = useRef<Promise<void> | null>(null);
   const lastVisibilityCheckRef = useRef<number>(0);
@@ -543,9 +549,13 @@ export default function SiagaLayout({ children }: { children: React.ReactNode })
           );
 
           // First poll establishes the baseline; subsequent polls notify on new alerts.
-          if (hasLoadedNotificationFeedRef.current && freshAlerts.length > 0) {
+          // Alerts for other branches stay silent; they remain in the notification center.
+          const ownAlerts = freshAlerts.filter((alert: { branch?: string | null }) =>
+            isAlertForViewer(currentUserRef.current, alert.branch)
+          );
+          if (hasLoadedNotificationFeedRef.current && ownAlerts.length > 0) {
             playEmergencyChime();
-            freshAlerts.forEach((alert: any) => {
+            ownAlerts.forEach((alert: any) => {
               let sourceLabel = "SPARTA Siaga";
               if (alert.disaster_id?.includes("bmkg")) sourceLabel = "BMKG";
               else if (alert.disaster_id?.includes("usgs")) sourceLabel = "USGS";
