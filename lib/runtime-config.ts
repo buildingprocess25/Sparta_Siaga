@@ -51,6 +51,11 @@ export interface EmailConfig {
   approvedTestRecipients: string[];
   /** When set, every outgoing email goes to this address instead (testing with real flows). */
   redirectAllTo?: string;
+  /**
+   * Gmail sending with the Google OAuth token (GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN), as SPARTA
+   * Maintenance does: set GMAIL_USER instead of SMTP_USER/SMTP_PASS. The token must include the Gmail scope.
+   */
+  gmailOAuth?: { user: string; clientId: string; clientSecret: string; refreshToken: string };
 }
 
 export interface RuntimeConfig {
@@ -402,12 +407,21 @@ export function getMapTileConfig(env: NodeJS.ProcessEnv = process.env): MapTileC
 
 export function getEmailConfig(env: NodeJS.ProcessEnv, nodeEnv: NodeEnvironment): EmailConfig {
   const enabled = getEnvValue(env, "EMAIL_NOTIFICATIONS_ENABLED", nodeEnv) === "true";
-  const smtpHost = getEnvValue(env, "SMTP_HOST", nodeEnv);
+  const gmailUser = getEnvValue(env, "GMAIL_USER", nodeEnv)?.trim();
+  const clientId = getEnvValue(env, "GOOGLE_CLIENT_ID", nodeEnv);
+  const clientSecret = getEnvValue(env, "GOOGLE_CLIENT_SECRET", nodeEnv);
+  const refreshToken = getEnvValue(env, "GOOGLE_REFRESH_TOKEN", nodeEnv);
+  const gmailOAuth =
+    gmailUser && clientId && clientSecret && refreshToken ? { user: gmailUser, clientId, clientSecret, refreshToken } : undefined;
+  const smtpHost = getEnvValue(env, "SMTP_HOST", nodeEnv) || (gmailOAuth ? "smtp.gmail.com" : undefined);
   const smtpPort = parseBoundedInteger(env, "SMTP_PORT", 587, 1, 65535, nodeEnv);
   const smtpUser = getEnvValue(env, "SMTP_USER", nodeEnv);
   const smtpPass = getEnvValue(env, "SMTP_PASS", nodeEnv);
   const smtpSecure = getEnvValue(env, "SMTP_SECURE", nodeEnv) === "true";
-  const smtpFrom = getEnvValue(env, "SMTP_FROM", nodeEnv) || "SPARTA Siaga <siaga@sparta-alfamart.web.id>";
+  // Gmail sends as the authenticated account, so the default sender is that account.
+  const smtpFrom =
+    getEnvValue(env, "SMTP_FROM", nodeEnv) ||
+    (gmailOAuth ? `SPARTA Siaga <${gmailOAuth.user}>` : "SPARTA Siaga <siaga@sparta-alfamart.web.id>");
   const rawApproved = getEnvValue(env, "APPROVED_TEST_EMAIL_RECIPIENTS", nodeEnv) || "novalalfian90@gmail.com";
   const approvedTestRecipients = rawApproved
     .split(",")
@@ -423,7 +437,11 @@ export function getEmailConfig(env: NodeJS.ProcessEnv, nodeEnv: NodeEnvironment)
     smtpSecure,
     smtpFrom,
     approvedTestRecipients,
-    redirectAllTo: getEnvValue(env, "EMAIL_REDIRECT_ALL_TO", nodeEnv)?.trim().toLowerCase() || undefined,
+    // EMAIL_REDIRECT_TO is the name SPARTA Maintenance uses.
+    redirectAllTo:
+      (getEnvValue(env, "EMAIL_REDIRECT_ALL_TO", nodeEnv) || getEnvValue(env, "EMAIL_REDIRECT_TO", nodeEnv))?.trim().toLowerCase() ||
+      undefined,
+    gmailOAuth,
   };
 }
 

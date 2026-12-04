@@ -1,5 +1,5 @@
 import nodemailer, { type Transporter } from 'nodemailer';
-import { getRuntimeConfig } from './runtime-config';
+import { getRuntimeConfig, type EmailConfig } from './runtime-config';
 import { isTestingModeActiveSync } from './db';
 import { isDevelopmentReadOnlyMode, isDummyEnvironment, isDummyEnvironmentRequested } from './environment-policy';
 
@@ -63,6 +63,30 @@ export function setMockEmailTransporter(mockTransporter: Transporter | null): vo
   isMockTransporterSet = Boolean(mockTransporter);
 }
 
+/** Transport settings for the configured provider, or null when email is off or not configured. */
+export function buildEmailTransportOptions(email: EmailConfig) {
+  if (!email.enabled) return null;
+  if (email.gmailOAuth) {
+    return {
+      service: 'gmail',
+      auth: { type: 'OAuth2' as const, ...email.gmailOAuth },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    };
+  }
+  if (!email.smtpHost) return null;
+  return {
+    host: email.smtpHost,
+    port: email.smtpPort,
+    secure: email.smtpSecure,
+    auth: email.smtpUser ? { user: email.smtpUser, pass: email.smtpPass || '' } : undefined,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+  };
+}
+
 export function getEmailTransporter(): Transporter | null {
   if (isDummyEnvironment() || isDummyEnvironmentRequested()) {
     return null;
@@ -73,25 +97,13 @@ export function getEmailTransporter(): Transporter | null {
 
   const { email } = getRuntimeConfig();
 
-  if (!email.enabled || !email.smtpHost) {
+  const options = buildEmailTransportOptions(email);
+  if (!options) {
     return null;
   }
 
   if (!transporterInstance) {
-    transporterInstance = nodemailer.createTransport({
-      host: email.smtpHost,
-      port: email.smtpPort,
-      secure: email.smtpSecure,
-      auth: email.smtpUser
-        ? {
-            user: email.smtpUser,
-            pass: email.smtpPass || '',
-          }
-        : undefined,
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
-    });
+    transporterInstance = nodemailer.createTransport(options);
   }
 
   return transporterInstance;
@@ -343,7 +355,7 @@ export async function sendAdminTestEmail(
     <div style="background-color: #0f172a; border-radius: 6px; padding: 14px; font-size: 13px; font-family: monospace; color: #94a3b8; margin-bottom: 16px;">
       <div>Pemohon: <strong>${actor.name} (${actor.id})</strong></div>
       <div>Waktu: <strong>${new Date().toISOString()}</strong></div>
-      <div>SMTP Host: <strong>${email.smtpHost}</strong></div>
+      <div>Pengirim: <strong>${email.gmailOAuth ? `Gmail OAuth (${email.gmailOAuth.user})` : `SMTP ${email.smtpHost}`}</strong></div>
       <div>Status: <strong>BERHASIL TERKIRIM DARI PROVIDER</strong></div>
     </div>
     <p style="font-size: 12px; color: #64748b; margin: 0;">
