@@ -73,7 +73,7 @@ async function main() {
   console.log(`Toko dengan foto: ${result.storesWithPhotos}`);
   console.log(`Total foto: ${result.photos}`);
   printList("Folder yang namanya tidak berpola KODE_NAMA (dilewati)", result.unparsedFolders);
-  printList("Kode toko muncul di lebih dari satu folder (foto digabung)", result.duplicateCodes);
+  printList("Kode toko muncul di lebih dari satu folder (hanya satu folder dipakai)", result.duplicateCodes);
   printList("Kode toko tidak ada di master toko SIAGA", result.codesNotInMaster);
   printList("Folder gagal dibaca", result.failedFolders);
   console.log(`\nSelesai dalam ${Math.round((Date.now() - started) / 1000)} detik.`);
