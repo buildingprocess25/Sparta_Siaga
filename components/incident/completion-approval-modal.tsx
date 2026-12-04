@@ -10,7 +10,7 @@ import {
   CompletionApprovalRecord,
   CompletionApprovalHistoryRecord,
 } from "@/lib/completion-approval-service";
-import { ShieldCheck, UserCheck } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { withAppBasePath } from "@/lib/app-base-path";
 
 interface CompletionApprovalModalProps {
@@ -44,10 +44,13 @@ export function CompletionApprovalModal({
     closeReason?: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   const refreshApprovalData = async () => {
     if (!incident) return;
     setLoading(true);
+    setLoadError(false);
     try {
       const [identityRes, permRes, compRes, progRes] = await Promise.all([
         fetch(withAppBasePath("/api/auth/me"), { cache: "no-store" }),
@@ -81,7 +84,9 @@ export function CompletionApprovalModal({
       setHasMilestoneSt(Boolean(compJson?.data?.hasMilestoneSt || progJson?.data?.hasMilestoneSt));
     } catch (err) {
       console.error("[CompletionApprovalModal] Gagal memuat data persetujuan:", err);
+      setLoadError(true);
     } finally {
+      setLoadedId(incident.id);
       setLoading(false);
     }
   };
@@ -94,45 +99,60 @@ export function CompletionApprovalModal({
 
   if (!isOpen || !incident) return null;
 
-  const isManagerMode = identity?.role?.toLowerCase() === "bm";
+  // The title names the current stage, not the viewer's role, so a BM opening a report that still
+  // waits for the coordinator is not told it is in final approval.
+  const stage = approval?.status;
+  const title =
+    stage === "WAITING_MANAGER_APPROVAL"
+      ? "Persetujuan Akhir BnM Manajer"
+      : stage === "APPROVED_PENDING_CLOSE"
+      ? "Penutupan Laporan (Case Close)"
+      : stage === "WAITING_COORDINATOR_APPROVAL"
+      ? "Review Serah Terima Koordinator"
+      : "Serah Terima Pekerjaan";
+  const reportNumber = incident.maintenanceTicket?.ticketId || incident.id;
 
   return (
-    <AppDialog
-      open={isOpen}
-      onClose={onClose}
-      title={
-        isManagerMode
-          ? "Persetujuan Akhir & Case Close"
-          : "Review Penyelesaian Koordinator"
-      }
-      className="sm:!max-w-3xl"
-    >
-      <div className="flex flex-col max-h-[85vh]">
-        {/* Modal Header Context */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-slate-900/60">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-[#1D5AA6] dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-200 dark:border-blue-800">
-              {isManagerMode ? (
-                <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-              ) : (
-                <UserCheck className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-              )}
-            </div>
-            <div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                {isManagerMode
-                  ? "Persetujuan Akhir & Case Close"
-                  : "Review Penyelesaian Koordinator"}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {incident.storeName} ({incident.branch}) • Tiket: {incident.maintenanceTicket?.ticketId || incident.id}
-              </p>
-            </div>
+    <AppDialog open={isOpen} onClose={onClose} title={title} className="sm:!max-w-3xl">
+      <div className="flex flex-col w-full max-h-[85vh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h3 className="font-bold text-base text-slate-900 dark:text-white">{title}</h3>
+            <p className="text-sm text-slate-700 dark:text-slate-300 mt-0.5 truncate">
+              {incident.storeName} · Cabang {incident.branch}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono break-all">No. laporan {reportNumber}</p>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup"
+            className="shrink-0 w-10 h-10 -mr-2 -mt-1 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-4">
+        <div className="p-5 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-4">
+          {loadedId !== incident.id ? (
+            <p role="status" className="py-10 text-center text-sm text-slate-600 dark:text-slate-300 flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              Memuat status persetujuan...
+            </p>
+          ) : loadError ? (
+            <div role="alert" className="py-8 text-center space-y-3">
+              <p className="text-sm text-red-700 dark:text-red-300">Status persetujuan gagal dimuat.</p>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void refreshApprovalData()}
+                className="min-h-[44px] px-4 text-sm font-semibold rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Coba lagi
+              </button>
+            </div>
+          ) : (
           <CompletionApprovalCard
             incident={incident}
             approval={approval}
@@ -158,6 +178,7 @@ export function CompletionApprovalModal({
               void onUpdated?.();
             }}
           />
+          )}
         </div>
       </div>
     </AppDialog>

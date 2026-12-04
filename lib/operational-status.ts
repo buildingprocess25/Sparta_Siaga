@@ -79,22 +79,23 @@ export function getStandardizedOperationalStatus(inc: IncidentRecord): Operation
     };
   }
 
-  // 2. Completion & Handover Lifecycle (Distinct stages)
-  if (approvalStatus === "WAITING_MANAGER_APPROVAL" || s === "pending_final_approval") {
-    return {
-      label: "Menunggu Persetujuan Akhir",
-      color: "bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800",
-      cls: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800",
-      key: "WAITING_MANAGER_APPROVAL",
-    };
-  }
-
+  // 2. Completion & Handover Lifecycle. The approval record goes first: the server acts on it,
+  // and the report status can lag behind it (seen on a report whose status said final approval).
   if (approvalStatus === "WAITING_COORDINATOR_APPROVAL") {
     return {
       label: "Menunggu Persetujuan Koordinator",
       color: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800",
       cls: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800",
       key: "WAITING_COORDINATOR_APPROVAL",
+    };
+  }
+
+  if (approvalStatus === "WAITING_MANAGER_APPROVAL" || s === "pending_final_approval") {
+    return {
+      label: "Menunggu Persetujuan Akhir",
+      color: "bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800",
+      cls: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800",
+      key: "WAITING_MANAGER_APPROVAL",
     };
   }
 

@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { resolveReportListAction, type ReportListAction, type ReportListActionKey } from "@/lib/report-list-action";
 
 const DISASTER_ID_MAP: Record<string, string> = {
   earthquake: "Gempa Bumi",
@@ -77,6 +78,74 @@ export function getOriginBadge(inc: IncidentRecord) {
     <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium whitespace-nowrap ${source.badgeCls}`}>
       {source.longLabel}
     </span>
+  );
+}
+
+const STATUS_FILTER_ITEMS = [
+  { value: "all", label: "Semua Status Aktif" },
+  { value: "pending_confirmation", label: "Perlu Konfirmasi" },
+  { value: "pending_bm_approval", label: "Menunggu Persetujuan BnM" },
+  { value: "clarification_requested", label: "Perlu Klarifikasi" },
+  { value: "confirmed_affected", label: "Disetujui BnM" },
+  { value: "in_estimation", label: "Dalam Estimasi" },
+  { value: "investigating", label: "Investigasi" },
+  { value: "in_maintenance", label: "Penanganan" },
+  { value: "awaiting_st", label: "Review Serah Terima" },
+  { value: "pending_final_approval", label: "Persetujuan Akhir" },
+];
+
+const TYPE_FILTER_ITEMS = [
+  { value: "all", label: "Semua Kejadian" },
+  { value: "earthquake", label: "Gempa Bumi" },
+  { value: "flood", label: "Banjir" },
+  { value: "fire", label: "Kebakaran" },
+  { value: "heavy_rain", label: "Hujan/Badai" },
+  { value: "strong_wind", label: "Angin Kencang" },
+  { value: "theft", label: "Kemalingan" },
+  { value: "severe_building_damage", label: "Kerusakan Bangunan" },
+  { value: "other", label: "Lainnya" },
+];
+
+const ACTION_ICONS: Record<ReportListActionKey, typeof Wrench> = {
+  INSPECT: ClipboardCheck,
+  REVISE_INSPECTION: RotateCcw,
+  BM_DECISION: ShieldCheck,
+  HANDLE_DAMAGE: Wrench,
+  UPDATE_PROGRESS: Wrench,
+  SUBMIT_COMPLETION: Send,
+  REVISE_COMPLETION: RotateCcw,
+  REVIEW_COORDINATOR: UserCheck,
+  FINAL_APPROVAL: ShieldCheck,
+  CASE_CLOSE: CheckCircle2,
+};
+
+type RowActionData = ReportListAction & { icon: typeof Wrench; handler: () => void };
+
+/** The row's next step: a button for whoever's turn it is, plain text naming the turn for everyone else. */
+function RowAction({ action, reportLabel, mobile = false }: { action: RowActionData | null; reportLabel: string; mobile?: boolean }) {
+  if (!action) return null;
+  if (!action.canAct) {
+    return (
+      <span
+        title={action.reason}
+        className={`inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 ${mobile ? "mr-auto" : "px-2"}`}
+      >
+        <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+        {action.waitingFor}
+        {action.reason && <span className="sr-only">. {action.reason}</span>}
+      </span>
+    );
+  }
+  return (
+    <Button
+      size="sm"
+      onClick={action.handler}
+      aria-label={`${action.label} laporan ${reportLabel}`}
+      className={`font-semibold shadow-2xs bg-[#1D5AA6] hover:bg-[#123B6D] text-white ${mobile ? "min-h-[44px] px-3.5" : ""}`}
+    >
+      <action.icon className={`w-3.5 h-3.5 ${mobile ? "mr-1.5" : "mr-1"}`} />
+      {action.label}
+    </Button>
   );
 }
 
@@ -145,174 +214,21 @@ export function OperationalReportCenter({
   }, [incidents]);
 
   const getContextualAction = (inc: IncidentRecord) => {
-    if (isHoViewer) return null;
-    if (["closed", "resolved", "archived", "confirmed_safe", "rejected_invalid"].includes(inc.status)) {
-      return null;
-    }
-
-    const userRole = (identity?.businessRole || identity?.role || "").toLowerCase();
-    const userBranch = (identity?.branch || "").trim().toLowerCase();
-    const repBranch = (inc.branch || "").trim().toLowerCase();
-    const userBranchCode = (identity?.branchCode || "").trim().toLowerCase();
-    const repBranchCode = (inc.branchCode || "").trim().toLowerCase();
-    const isSameBranch =
-      userBranchCode && repBranchCode
-        ? userBranchCode === repBranchCode
-        : Boolean(userBranch) && userBranch === repBranch;
-    const isSysAdmin = identity?.systemRole === "ADMIN";
-
-    const tkp = (inc.tkpType || (inc.locationKind === "FACILITY" ? "dc" : "toko")).toLowerCase();
-    const expectedSpecialistRole = tkp === "dc" ? "bes" : tkp === "building" ? "bbs" : "bms";
-    const expectedCoordinatorRole = tkp === "dc" ? "bec" : tkp === "building" ? "bbc" : "bmc";
-
-    const isSpecialist = userRole === expectedSpecialistRole && isSameBranch;
-    const isCoordinator = userRole === expectedCoordinatorRole && isSameBranch;
-    const isManager = userRole === "bm" && isSameBranch;
-
-    // 1. Pemeriksaan Lapangan
-    if (["pending_confirmation", "verifying"].includes(inc.status)) {
-      return {
-        label: "Pemeriksaan Lapangan",
-        icon: ClipboardCheck,
-        disabled: isSysAdmin || !isSpecialist,
-        disabledReason: isSysAdmin
-          ? "System Administrator memiliki akses read-only pada tindakan operasional."
-          : !isSpecialist
-          ? `Hanya dapat diperiksa oleh ${expectedSpecialistRole.toUpperCase()} cabang terkait.`
-          : undefined,
-        handler: () => setSelectedVerificationReport(inc),
-      };
-    }
-
-    // 2. Revisi Pemeriksaan
-    if (inc.status === "clarification_requested") {
-      return {
-        label: "Revisi Pemeriksaan",
-        icon: RotateCcw,
-        disabled: isSysAdmin || !isSpecialist,
-        disabledReason: isSysAdmin
-          ? "System Administrator memiliki akses read-only pada tindakan operasional."
-          : !isSpecialist
-          ? `Menunggu revisi bukti dari ${expectedSpecialistRole.toUpperCase()} cabang.`
-          : undefined,
-        handler: () => setSelectedVerificationReport(inc),
-      };
-    }
-
-    // 3. Konfirmasi BnM Manajer
-    if (inc.status === "pending_bm_approval") {
-      return {
-        label: "Konfirmasi BnM",
-        icon: ShieldCheck,
-        disabled: isSysAdmin || !isManager,
-        disabledReason: isSysAdmin
-          ? "System Administrator memiliki akses read-only pada tindakan operasional."
-          : !isManager
-          ? "Menunggu persetujuan awal BnM Manajer cabang."
-          : undefined,
-        handler: () => setSelectedVerificationReport(inc),
-      };
-    }
-
-    // 4. Penanganan Kerusakan / Kesiapan Kerja
-    if (["confirmed_affected", "WAITING_ESTIMATION", "in_estimation", "awaiting_spk", "spk_issued"].includes(inc.status)) {
-      return {
-        label: "Penanganan Kerusakan",
-        icon: Wrench,
-        disabled: isSysAdmin || !isSpecialist,
-        disabledReason: isSysAdmin
-          ? "System Administrator memiliki akses read-only pada tindakan operasional."
-          : !isSpecialist
-          ? `Tindak lanjut dikelola oleh ${expectedSpecialistRole.toUpperCase()} cabang.`
-          : undefined,
-        handler: () => setSelectedProgressReport(inc),
-      };
-    }
-
-    // 5. Work in Progress / Completion Review
-    if (["in_maintenance", "in_construction"].includes(inc.status)) {
-      const currentProgress = inc.progress ?? 0;
-      if (currentProgress < 100) {
-        return {
-          label: "Update Progres",
-          icon: Wrench,
-          disabled: isSysAdmin || !isSpecialist,
-          disabledReason: isSysAdmin
-            ? "System Administrator memiliki akses read-only pada tindakan operasional."
-            : !isSpecialist
-            ? `Pembaruan progres fisik dikelola oleh ${expectedSpecialistRole.toUpperCase()} cabang.`
-            : undefined,
-          handler: () => setSelectedProgressReport(inc),
-        };
-      }
-      // 100% physically complete: PIC can submit completion once prerequisites are met
-      if (isSpecialist) {
-        return {
-          label: "Ajukan Penyelesaian",
-          icon: Send,
-          disabled: isSysAdmin,
-          disabledReason: isSysAdmin
-            ? "System Administrator memiliki akses read-only pada tindakan operasional."
-            : undefined,
-          handler: () => setSelectedProgressReport(inc),
-        };
-      }
-      // Coordinator button remains disabled until PIC officially submits completion
-      return {
-        label: "Review Koordinator",
-        icon: UserCheck,
-        disabled: true,
-        disabledReason: "Menunggu PIC resmi mengajukan penyelesaian pekerjaan dan melengkapi berkas.",
-        handler: () => onSelectIncident(inc),
-      };
-    }
-
-    // 6. Revisi Penyelesaian Pekerjaan (Koordinator meminta perbaikan pekerjaan / berkas)
-    if (inc.status === "revision_requested") {
-      return {
-        label: "Revisi Penyelesaian",
-        icon: RotateCcw,
-        disabled: isSysAdmin || !isSpecialist,
-        disabledReason: isSysAdmin
-          ? "System Administrator memiliki akses read-only pada tindakan operasional."
-          : !isSpecialist
-          ? `Menunggu perbaikan berkas/pekerjaan dari ${expectedSpecialistRole.toUpperCase()} cabang.`
-          : undefined,
-        handler: () => setSelectedProgressReport(inc),
-      };
-    }
-
-    // 7. Awaiting Coordinator Approval (PIC officially submitted completion)
-    if (inc.status === "awaiting_st") {
-      return {
-        label: "Review Koordinator",
-        icon: UserCheck,
-        disabled: isSysAdmin || !isCoordinator,
-        disabledReason: isSysAdmin
-          ? "System Administrator memiliki akses read-only pada tindakan operasional."
-          : !isCoordinator
-          ? `Menunggu review ${expectedCoordinatorRole.toUpperCase()} cabang.`
-          : undefined,
-        handler: () => setSelectedApprovalReport(inc),
-      };
-    }
-
-    // 8. Awaiting Final Manager Case Close (Coordinator officially approved completion)
-    if (["pending_final_approval", "approved_pending_close"].includes(inc.status)) {
-      return {
-        label: "Persetujuan & Case Close",
-        icon: ShieldCheck,
-        disabled: isSysAdmin || !isManager,
-        disabledReason: isSysAdmin
-          ? "System Administrator memiliki akses read-only pada tindakan operasional."
-          : !isManager
-          ? "Menunggu persetujuan akhir dan penutupan resmi oleh BnM Manajer cabang."
-          : undefined,
-        handler: () => setSelectedApprovalReport(inc),
-      };
-    }
-
-    return null;
+    const action = resolveReportListAction(inc, {
+      role: identity?.businessRole || identity?.role,
+      branch: identity?.branch,
+      branchCode: identity?.branchCode,
+      systemRole: identity?.systemRole,
+      scope: identity?.scope,
+    });
+    if (!action) return null;
+    const open =
+      action.target === "verification"
+        ? setSelectedVerificationReport
+        : action.target === "progress"
+        ? setSelectedProgressReport
+        : setSelectedApprovalReport;
+    return { ...action, icon: ACTION_ICONS[action.key], handler: () => open(inc) };
   };
 
   const filteredIncidents = useMemo(() => {
@@ -514,6 +430,7 @@ export function OperationalReportCenter({
         <div className="flex items-center gap-2 w-full sm:w-auto shrink-0 flex-wrap sm:flex-nowrap">
           <Select
             value={filterStatus}
+            items={STATUS_FILTER_ITEMS}
             onValueChange={(val) => {
               if (val) setFilterStatus(val as IncidentStatus | "all");
             }}
@@ -525,19 +442,15 @@ export function OperationalReportCenter({
               <SelectValue placeholder="Semua Status Aktif" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Semua Status Aktif</SelectItem>
-              <SelectItem value="pending_confirmation">Perlu Konfirmasi</SelectItem>
-              <SelectItem value="pending_bm_approval">Menunggu Persetujuan BnM</SelectItem>
-              <SelectItem value="clarification_requested">Perlu Klarifikasi</SelectItem>
-              <SelectItem value="confirmed_affected">Disetujui BnM</SelectItem>
-              <SelectItem value="in_estimation">Dalam Estimasi</SelectItem>
-              <SelectItem value="investigating">Investigasi</SelectItem>
-              <SelectItem value="in_maintenance">Penanganan</SelectItem>
+              {STATUS_FILTER_ITEMS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
           <Select
             value={filterType}
+            items={TYPE_FILTER_ITEMS}
             onValueChange={(val) => {
               if (val) setFilterType(val as "all" | DisasterType);
             }}
@@ -549,15 +462,9 @@ export function OperationalReportCenter({
               <SelectValue placeholder="Semua Kejadian" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Semua Kejadian</SelectItem>
-              <SelectItem value="earthquake">Gempa Bumi</SelectItem>
-              <SelectItem value="flood">Banjir</SelectItem>
-              <SelectItem value="fire">Kebakaran</SelectItem>
-              <SelectItem value="heavy_rain">Hujan/Badai</SelectItem>
-              <SelectItem value="strong_wind">Angin Kencang</SelectItem>
-              <SelectItem value="theft">Kemalingan</SelectItem>
-              <SelectItem value="severe_building_damage">Kerusakan Bangunan</SelectItem>
-              <SelectItem value="other">Lainnya</SelectItem>
+              {TYPE_FILTER_ITEMS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -664,27 +571,7 @@ export function OperationalReportCenter({
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap text-right">
                           <div className="inline-flex items-center gap-1.5 justify-end">
-                            {(() => {
-                              const action = getContextualAction(inc);
-                              if (!action) return null;
-                              return (
-                                <Button
-                                  size="sm"
-                                  disabled={action.disabled}
-                                  onClick={action.handler}
-                                  title={action.disabled ? action.disabledReason : action.label}
-                                  aria-label={`Tindak lanjut: ${action.label} laporan ${inc.maintenanceTicket?.ticketId || inc.id}`}
-                                  className={`font-semibold shadow-2xs ${
-                                    action.disabled
-                                      ? "bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 border border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-60"
-                                      : "bg-[#1D5AA6] hover:bg-[#123B6D] text-white"
-                                  }`}
-                                >
-                                  <action.icon className="w-3.5 h-3.5 mr-1" />
-                                  {action.label}
-                                </Button>
-                              );
-                            })()}
+                            <RowAction action={getContextualAction(inc)} reportLabel={inc.maintenanceTicket?.ticketId || inc.id} />
                             <Button
                               variant="outline"
                               size="sm"
@@ -799,27 +686,7 @@ export function OperationalReportCenter({
 
                   {/* Action Button: Consistent Detail Button & Tindak Lanjut */}
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-end gap-2">
-                    {(() => {
-                      const action = getContextualAction(inc);
-                      if (!action) return null;
-                      return (
-                        <Button
-                          size="sm"
-                          disabled={action.disabled}
-                          onClick={action.handler}
-                          title={action.disabled ? action.disabledReason : action.label}
-                          aria-label={`Tindak lanjut: ${action.label} laporan ${inc.maintenanceTicket?.ticketId || inc.id}`}
-                          className={`min-h-[44px] px-3.5 font-semibold shadow-2xs ${
-                            action.disabled
-                              ? "bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 border border-slate-200 dark:border-slate-700 cursor-not-allowed opacity-60"
-                              : "bg-[#1D5AA6] hover:bg-[#123B6D] text-white"
-                          }`}
-                        >
-                          <action.icon className="w-3.5 h-3.5 mr-1.5" />
-                          {action.label}
-                        </Button>
-                      );
-                    })()}
+                    <RowAction action={getContextualAction(inc)} reportLabel={inc.maintenanceTicket?.ticketId || inc.id} mobile />
                     <Button
                       variant="outline"
                       size="sm"

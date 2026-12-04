@@ -23,6 +23,7 @@ import {
   ApprovalRouteResolution,
 } from "@/lib/completion-approval-service";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { toast } from "sonner";
 
 interface CompletionApprovalCardProps {
   incident: IncidentRecord;
@@ -147,6 +148,13 @@ export function CompletionApprovalCard({
       if (!res.ok) {
         setErrorMessage(json.error || "Gagal memproses aksi persetujuan.");
       } else {
+        const done = {
+          submit: `Penyelesaian diajukan ke ${coordLabel}.`,
+          approve: status === "WAITING_MANAGER_APPROVAL" ? "Persetujuan final tersimpan." : "Disetujui, diteruskan ke BnM Manajer.",
+          close: "Laporan ditutup (Case Close).",
+          reject: `Permintaan revisi dikirim ke ${picLabel}.`,
+        }[actionType];
+        toast.success(done);
         setActiveModal(null);
         setNotesInput("");
         onRefresh();
@@ -166,6 +174,29 @@ export function CompletionApprovalCard({
 
   const picLabel = route ? route.picRole.toUpperCase() : defaultPicRole;
   const coordLabel = route ? route.coordinatorRole.toUpperCase() : defaultCoordRole;
+
+  const viewerRole = (userRole || "").toLowerCase();
+  const viewerLabel = viewerRole === "bm" ? "BnM Manajer" : viewerRole.toUpperCase();
+  /** Says in plain text whose turn it is and why the viewer has no button, instead of a hover-only tooltip. */
+  const waitingNote = (turnLabel: string, reason?: string) => {
+    const turnRole = turnLabel === "BnM Manajer" ? "bm" : turnLabel.toLowerCase();
+    const isViewersRole = viewerRole === turnRole;
+    return (
+      <div role="status" className="text-xs text-slate-700 dark:text-slate-300 flex items-start gap-1.5 sm:max-w-[55%]">
+        <Lock className="w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+        <span>
+          Giliran <strong>{turnLabel}</strong> cabang {incident.branch}.
+          {isViewersRole
+            ? reason
+              ? ` ${reason}`
+              : ""
+            : viewerRole
+            ? ` Anda masuk sebagai ${viewerLabel}, jadi hanya bisa melihat.`
+            : ""}
+        </span>
+      </div>
+    );
+  };
 
   // READ-ONLY SIMPLIFIED APPROVAL TAB (Task T04)
   if (readOnly) {
@@ -699,7 +730,7 @@ export function CompletionApprovalCard({
             Alur Persetujuan Serah Terima & Case Close
           </h4>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Jalur: {route?.flowType || "BMS"} • {picLabel} → {coordLabel} → BnM Manajer ({incident.branch})
+            Alur: {picLabel} → {coordLabel} → BnM Manajer · Cabang {incident.branch}
           </p>
         </div>
 
@@ -932,15 +963,13 @@ export function CompletionApprovalCard({
                     setNotesInput("");
                     setActiveModal("submit");
                   }}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-colors"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-colors whitespace-nowrap min-h-[40px]"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Ajukan Penyelesaian
                 </button>
               ) : (
-                <span className="text-xs text-slate-400 flex items-center gap-1" title={submitCompletionReason}>
-                  <Lock className="w-3.5 h-3.5" /> {submitCompletionReason || `Menunggu Pengajuan ${picLabel} (${incident.branch})`}
-                </span>
+                waitingNote(picLabel, submitCompletionReason)
               )}
             </div>
           )}
@@ -958,14 +987,14 @@ export function CompletionApprovalCard({
               </div>
 
               {canApproveCoordinator && !isSysAdmin ? (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       setNotesInput("");
                       setActiveModal("reject");
                     }}
-                    className="px-3.5 py-2 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
+                    className="px-3.5 py-2 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap min-h-[40px]"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     Minta Revisi
@@ -976,16 +1005,14 @@ export function CompletionApprovalCard({
                       setNotesInput("");
                       setActiveModal("approve");
                     }}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-colors"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-colors whitespace-nowrap min-h-[40px]"
                   >
                     <Check className="w-3.5 h-3.5" />
                     Setujui Penyelesaian
                   </button>
                 </div>
               ) : (
-                <span className="text-xs text-slate-400 flex items-center gap-1" title={approveCoordinatorReason}>
-                  <Lock className="w-3.5 h-3.5" /> Menunggu Review {coordLabel} ({incident.branch})
-                </span>
+                waitingNote(coordLabel, approveCoordinatorReason)
               )}
             </div>
           )}
@@ -1003,14 +1030,14 @@ export function CompletionApprovalCard({
               </div>
 
               {(canFinalApprove || canClose) && !isSysAdmin && isSameBranch && userRole?.toLowerCase() === "bm" ? (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       setNotesInput("");
                       setActiveModal("reject");
                     }}
-                    className="px-3.5 py-2 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
+                    className="px-3.5 py-2 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap min-h-[40px]"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     Minta Revisi
@@ -1021,16 +1048,14 @@ export function CompletionApprovalCard({
                       setNotesInput("");
                       setActiveModal("approve");
                     }}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-colors"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 transition-colors whitespace-nowrap min-h-[40px]"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     Setujui Final
                   </button>
                 </div>
               ) : (
-                <span className="text-xs text-slate-400 flex items-center gap-1" title={finalApproveReason || closeReason}>
-                  <Lock className="w-3.5 h-3.5" /> Menunggu Persetujuan Final BnM Manajer ({incident.branch})
-                </span>
+                waitingNote("BnM Manajer", finalApproveReason || closeReason)
               )}
             </div>
           )}
@@ -1073,9 +1098,7 @@ export function CompletionApprovalCard({
                     Case Close
                   </button>
                 ) : (
-                  <span className="text-xs text-slate-400 flex items-center gap-1 shrink-0" title={closeReason}>
-                    <Lock className="w-3.5 h-3.5" /> Menunggu Penutupan oleh BnM Manajer ({incident.branch})
-                  </span>
+                  waitingNote("BnM Manajer", closeReason)
                 )}
               </div>
             </div>
@@ -1131,102 +1154,123 @@ export function CompletionApprovalCard({
         )}
       </div>
 
-      {/* Confirmation / Notes Dialog */}
-      {!readOnly && activeModal && (
-        <div className="fixed inset-0 z-[7000] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
-            <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-              {activeModal === "submit" && <Send className="w-4 h-4 text-blue-600" />}
-              {activeModal === "approve" && <ShieldCheck className="w-4 h-4 text-emerald-600" />}
-              {activeModal === "close" && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
-              {activeModal === "reject" && <XCircle className="w-4 h-4 text-rose-600" />}
-              <span>
-                {activeModal === "submit"
-                  ? "Ajukan Penyelesaian Pekerjaan"
-                  : activeModal === "close"
-                  ? "Konfirmasi Penutupan Laporan (Case Close)"
-                  : activeModal === "approve"
-                  ? userRole?.toLowerCase() === "bm"
-                    ? "Konfirmasi Persetujuan Final (Final Approval)"
-                    : "Persetujuan Koordinator"
-                  : "Minta Revisi Pekerjaan"}
-              </span>
-            </h4>
+      {/* Confirmation / notes dialog: every approve, reject, submit and close goes through it. */}
+      {!readOnly && activeModal && (() => {
+        const isFinalStage = status === "WAITING_MANAGER_APPROVAL";
+        const dialog = {
+          submit: {
+            title: "Ajukan penyelesaian pekerjaan?",
+            body: `Laporan dikirim ke ${coordLabel} cabang ${incident.branch} untuk direview. Pastikan pekerjaan fisik 100% dan foto serah terima sudah terlampir.`,
+            notesLabel: "Catatan (opsional)",
+            placeholder: "Catatan untuk koordinator, jika ada.",
+            confirm: `Ajukan ke ${coordLabel}`,
+            tone: "bg-[#1D5AA6] hover:bg-[#123B6D]",
+          },
+          approve: isFinalStage
+            ? {
+                title: "Setujui final?",
+                body: "Pekerjaan dinyatakan selesai dan berkas serah terima lengkap. Laporan belum ditutup: setelah ini masih ada langkah Case Close.",
+                notesLabel: "Catatan persetujuan (opsional)",
+                placeholder: "Contoh: Berkas serah terima lengkap.",
+                confirm: "Setujui final",
+                tone: "bg-emerald-700 hover:bg-emerald-800",
+              }
+            : {
+                title: "Setujui serah terima?",
+                body: `Laporan diteruskan ke BnM Manajer cabang ${incident.branch} untuk persetujuan akhir.`,
+                notesLabel: "Catatan persetujuan (opsional)",
+                placeholder: "Contoh: Foto serah terima sudah sesuai.",
+                confirm: "Setujui dan teruskan",
+                tone: "bg-emerald-700 hover:bg-emerald-800",
+              },
+          close: {
+            title: "Tutup laporan ini?",
+            body: "Laporan ditandai selesai (Case Close) dan pindah ke arsip.",
+            notesLabel: "Catatan penutupan (opsional)",
+            placeholder: "Contoh: Serah terima diterima tanpa catatan.",
+            confirm: "Tutup laporan",
+            tone: "bg-emerald-700 hover:bg-emerald-800",
+          },
+          reject: {
+            title: "Minta revisi?",
+            body: `Laporan dikembalikan ke ${picLabel} cabang ${incident.branch}. Tulis bagian yang perlu diperbaiki.`,
+            notesLabel: "Alasan revisi (wajib)",
+            placeholder: "Contoh: Foto serah terima bagian atap belum jelas, mohon foto ulang.",
+            confirm: "Kirim permintaan revisi",
+            tone: "bg-rose-700 hover:bg-rose-800",
+          },
+        }[activeModal];
+        const needsNotes = activeModal === "reject";
+        const closeDialog = () => {
+          if (actionLoading) return;
+          setActiveModal(null);
+          setErrorMessage(null);
+        };
+        return (
+          <div
+            className="fixed inset-0 z-[7000] flex items-center justify-center p-4 bg-slate-950/75"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                closeDialog();
+              }
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="completion-confirm-title"
+              className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4"
+            >
+              <h4 id="completion-confirm-title" className="font-bold text-base text-slate-900 dark:text-white">
+                {dialog.title}
+              </h4>
+              <p className="text-sm text-slate-700 dark:text-slate-300">{dialog.body}</p>
 
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {activeModal === "submit"
-                ? "Pastikan pekerjaan fisik 100% selesai dan foto serah terima (HANDOVER) telah terlampir."
-                : activeModal === "close"
-                ? "Apakah Anda yakin ingin menutup laporan ini secara resmi? Tindakan Case Close akan mengubah status laporan menjadi CLOSED dan menandai seluruh tahapan penanganan selesai."
-                : activeModal === "approve"
-                ? userRole?.toLowerCase() === "bm"
-                  ? "Persetujuan final BnM Manajer menyatakan bahwa pekerjaan selesai dan dokumen serah terima lengkap. Tindakan ini BELUM menutup laporan. Laporan akan menunggu tindakan Case Close secara eksplisit."
-                  : "Persetujuan Koordinator akan meneruskan berkas serah terima ke tahap akhir (Persetujuan Final BnM Manajer)."
-                : "Tuliskan alasan atau bagian yang perlu direvisi secara jelas agar PIC dapat memperbaikinya."}
-            </p>
+              <div className="space-y-1.5">
+                <label htmlFor="completion-confirm-notes" className="text-xs font-semibold text-slate-800 dark:text-slate-200 block">
+                  {dialog.notesLabel}
+                </label>
+                <textarea
+                  id="completion-confirm-notes"
+                  autoFocus
+                  value={notesInput}
+                  onChange={(e) => setNotesInput(e.target.value)}
+                  rows={3}
+                  placeholder={dialog.placeholder}
+                  className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                />
+              </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
-                {activeModal === "reject"
-                  ? "Alasan Revisi (Wajib):"
-                  : activeModal === "close"
-                  ? "Catatan Penutupan Kasus (Opsional):"
-                  : activeModal === "approve"
-                  ? "Catatan Persetujuan Final (Opsional):"
-                  : "Catatan (Opsional):"}
-              </label>
-              <textarea
-                value={notesInput}
-                onChange={(e) => setNotesInput(e.target.value)}
-                rows={3}
-                placeholder={
-                  activeModal === "reject"
-                    ? "Contoh: Foto serah terima bagian atap belum jelas, mohon foto ulang."
-                    : activeModal === "close"
-                    ? "Contoh: Pekerjaan diverifikasi selesai 100%, serah terima diterima tanpa catatan."
-                    : activeModal === "approve"
-                    ? "Contoh: Berkas serah terima lengkap dan disetujui."
-                    : "Tuliskan catatan tambahan jika ada..."
-                }
-                className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
-              />
-            </div>
+              {errorMessage && (
+                <p role="alert" className="text-xs text-red-700 dark:text-red-300 flex items-start gap-1.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  {errorMessage}
+                </p>
+              )}
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={() => setActiveModal(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={() => handleAction(activeModal)}
-                className={`px-5 py-2 text-xs font-bold text-white rounded-xl shadow-xs disabled:opacity-50 flex items-center gap-1.5 ${
-                  activeModal === "reject"
-                    ? "bg-rose-600 hover:bg-rose-700"
-                    : activeModal === "close"
-                    ? "bg-emerald-600 hover:bg-emerald-700"
-                    : activeModal === "approve"
-                    ? "bg-emerald-600 hover:bg-emerald-700"
-                    : "bg-blue-600 hover:bg-blue-700"
-                }`}
-              >
-                {actionLoading
-                  ? "Memproses..."
-                  : activeModal === "close"
-                  ? "Tutup Laporan (Case Close)"
-                  : activeModal === "approve"
-                  ? "Setujui Final"
-                  : "Konfirmasi"}
-              </button>
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={closeDialog}
+                  className="min-h-[44px] px-4 text-sm font-semibold text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={actionLoading || (needsNotes && !notesInput.trim())}
+                  onClick={() => handleAction(activeModal)}
+                  className={`min-h-[44px] px-5 text-sm font-bold text-white rounded-xl disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 ${dialog.tone}`}
+                >
+                  {actionLoading ? "Memproses..." : dialog.confirm}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
