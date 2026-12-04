@@ -6,6 +6,7 @@ import { Bell, Monitor, Moon, Sun, Smartphone, Server, Camera, Image as ImageIco
 import { getNotificationPermission, requestDesktopNotificationPermission, triggerDesktopPopup } from "@/lib/desktop-notification";
 import { toast } from "sonner";
 import { withAppBasePath } from "@/lib/app-base-path";
+import { EmailTestCard } from "@/components/settings/email-test-card";
 
 export default function SettingsPage() {
   const { theme, handleToggleTheme } = useSiaga();
@@ -685,6 +686,8 @@ export default function SettingsPage() {
             </div>
           </div>
         </section>
+
+        {identity?.systemRole === "ADMIN" && <EmailTestCard isDark={isDark} />}
 
         {/* INFORMASI SISTEM */}
         <section className={`rounded-2xl border overflow-hidden ${isDark ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200 shadow-sm"}`}>

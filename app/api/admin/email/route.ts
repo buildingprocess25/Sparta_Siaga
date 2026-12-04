@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getRuntimeConfig } from "@/lib/runtime-config";
-import { getProductionDbPool } from "@/lib/db";
+import { getDbPool } from "@/lib/db";
 import { isDummyEnvironment, isDummyEnvironmentRequested } from "@/lib/environment-policy";
 import { sendAdminTestEmail, verifyEmailTransporter } from "@/lib/email-service";
 
@@ -39,7 +39,7 @@ export async function GET() {
     const isConfigured = Boolean(email.enabled && email.smtpHost);
 
     // Fetch recent delivery logs from notification_logs
-    const pool = getProductionDbPool();
+    const pool = getDbPool();
     let recentNotifications = [];
     try {
       const res = await pool.query(
@@ -79,6 +79,8 @@ export async function GET() {
         smtpSecure: email.smtpSecure,
         smtpFrom: email.smtpFrom,
         approvedTestRecipients: email.approvedTestRecipients,
+        transport: email.gmailOAuth ? "gmail_oauth" : email.smtpHost ? "smtp" : null,
+        redirectAllTo: email.redirectAllTo || null,
       },
       recentDeliveries: {
         notifications: recentNotifications,
