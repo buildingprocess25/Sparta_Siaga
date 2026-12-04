@@ -121,6 +121,12 @@ export async function verifyEmailTransporter(): Promise<{ success: boolean; mess
  * Send an automated emergency email for qualifying disaster events.
  * Honors Testing Mode suppression, deduplication, and honest provider status.
  */
+/** During testing every email goes to EMAIL_REDIRECT_ALL_TO; the subject keeps the real recipient. */
+export function redirectForTesting(to: string, subject: string, redirectAllTo?: string): { to: string; subject: string } {
+  if (!redirectAllTo) return { to, subject };
+  return { to: redirectAllTo, subject: `[UJI, aslinya ke ${to}] ${subject}` };
+}
+
 export async function sendEmergencyEmail(params: EmergencyEmailParams): Promise<EmailSendResult> {
   // 1. Check Dummy Ecosystem / Testing Mode / Read-Only suppression
   const isDummy = isDummyEnvironment() || isDummyEnvironmentRequested();
@@ -161,10 +167,11 @@ export async function sendEmergencyEmail(params: EmergencyEmailParams): Promise<
 
   // 4. Dispatch email
   try {
+    const target = redirectForTesting(params.to, params.subject, email.redirectAllTo);
     const info = await transporter.sendMail({
       from: email.smtpFrom,
-      to: params.to,
-      subject: params.subject,
+      to: target.to,
+      subject: target.subject,
       html: params.html,
       text: params.text || 'Peringatan Bencana SPARTA Siaga. Buka dashboard untuk instruksi lengkap.',
     });
@@ -173,7 +180,7 @@ export async function sendEmergencyEmail(params: EmergencyEmailParams): Promise<
       recentDispatches.set(dedupKey, Date.now());
     }
 
-    console.log(`[Email Service] ✉️ Real email dispatched to ${params.to}. MessageId: ${info.messageId}`);
+    console.log(`[Email Service] ✉️ Real email dispatched to ${target.to}. MessageId: ${info.messageId}`);
     return {
       status: 'sent',
       providerMessageId: info.messageId,
@@ -195,6 +202,8 @@ export interface HoApprovalNotificationEmailParams {
   text?: string;
   reportId: string;
   branch: string;
+  /** Inline images referenced from the HTML as cid:... (header logos). */
+  attachments?: Array<{ filename: string; path: string; cid: string }>;
 }
 
 /**
@@ -220,8 +229,10 @@ export async function sendHoApprovalNotificationEmail(
 
   // 2. Check deduplication key (recipient-specific)
   cleanOldDedupEntries();
+  const { email: emailConfig } = getRuntimeConfig();
   const normalizedTo = params.to.trim().toLowerCase();
-  const dedupKey = `HO_APPROVAL_${params.reportId}_${normalizedTo}`;
+  // While redirected, the HO list (dozens of people) collapses to one test email per report.
+  const dedupKey = `HO_APPROVAL_${params.reportId}_${emailConfig.redirectAllTo ? "REDIRECT" : normalizedTo}`;
   if (recentDispatches.has(dedupKey)) {
     console.log(`[Email Service] ⏭️ SUPPRESSED: Duplicate email detected for key ${dedupKey}`);
     return {
@@ -247,17 +258,22 @@ export async function sendHoApprovalNotificationEmail(
     const fromAddress = isMockTransporterSet
       ? 'SPARTA Siaga <siaga@sparta-alfamart.web.id>'
       : (email.smtpFrom || 'SPARTA Siaga <siaga@sparta-alfamart.web.id>');
+    // Redirected: one test email whose subject names the real audience. Otherwise: the HO recipient itself.
+    const target = emailConfig.redirectAllTo
+      ? redirectForTesting("semua penerima HO", params.subject, emailConfig.redirectAllTo)
+      : { to: params.to, subject: params.subject };
     const info = await transporter.sendMail({
       from: fromAddress,
-      to: normalizedTo,
-      subject: params.subject,
+      to: target.to,
+      subject: target.subject,
       html: params.html,
       text: params.text || 'Laporan resmi telah dikonfirmasi oleh BnM Manajer. Buka dashboard SPARTA Siaga untuk rincian.',
+      attachments: params.attachments,
     });
 
     recentDispatches.set(dedupKey, Date.now());
 
-    console.log(`[Email Service] ✉️ HO Approval notification dispatched to ${normalizedTo}. MessageId: ${info.messageId}`);
+    console.log(`[Email Service] ✉️ HO Approval notification dispatched to ${target.to}. MessageId: ${info.messageId}`);
     return {
       status: 'sent',
       providerMessageId: info.messageId,
