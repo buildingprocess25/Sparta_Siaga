@@ -74,9 +74,7 @@ export async function indexStorePhotos(opts: IndexStorePhotosOptions, deps: Inde
   }
   result.storeFolders = storeFolders.length;
 
-  const byCode = new Map<string, ExistingPhotoRow[]>();
-  const folderByCode = new Map<string, string>();
-  const duplicates = new Set<string>();
+  const candidatesByCode = new Map<string, Array<{ path: string; rows: ExistingPhotoRow[] }>>();
 
   await runPool(storeFolders, opts.concurrency ?? 6, async ({ regional, branch, folder }) => {
     const parsed = parseStoreFolderName(folder.name);
@@ -111,17 +109,24 @@ export async function indexStorePhotos(opts: IndexStorePhotosOptions, deps: Inde
       result.failedFolders.push(`${path}: ${(err as Error).message}`);
       return;
     }
-    const previous = folderByCode.get(parsed.code);
-    if (previous) {
-      duplicates.add(`${parsed.code} (${previous} | ${path})`);
-      byCode.set(parsed.code, [...(byCode.get(parsed.code) ?? []), ...rows]);
-    } else {
-      folderByCode.set(parsed.code, path);
-      byCode.set(parsed.code, rows);
-    }
+    candidatesByCode.set(parsed.code, [...(candidatesByCode.get(parsed.code) ?? []), { path, rows }]);
   });
 
-  result.duplicateCodes = [...duplicates].sort();
+  // A store code in two folders (renamed store, old folder left behind) keeps one folder, not both,
+  // so the same view is not shown twice: the one with more photos, then the most recently changed.
+  const byCode = new Map<string, ExistingPhotoRow[]>();
+  for (const [code, candidates] of candidatesByCode) {
+    const newest = (rows: ExistingPhotoRow[]) => rows.reduce((max, r) => (r.driveModifiedAt && r.driveModifiedAt > max ? r.driveModifiedAt : max), "");
+    const ranked = [...candidates].sort(
+      (a, b) => b.rows.length - a.rows.length || newest(b.rows).localeCompare(newest(a.rows)) || a.path.localeCompare(b.path)
+    );
+    byCode.set(code, ranked[0].rows);
+    if (ranked.length > 1) {
+      const all = candidates.map((c) => c.path).sort().join(" | ");
+      result.duplicateCodes.push(`${code} (${all}; dipakai: ${ranked[0].path})`);
+    }
+  }
+  result.duplicateCodes.sort();
   const known = await deps.knownStoreCodes();
   for (const [code, rows] of byCode) {
     if (known.size > 0 && !known.has(code)) result.codesNotInMaster.push(code);
