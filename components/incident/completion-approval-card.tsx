@@ -47,6 +47,8 @@ interface CompletionApprovalCardProps {
   onRefresh: () => void;
   /** Detail Laporan can display status/history but never operational actions. */
   readOnly?: boolean;
+  /** Existing store photos, shown before the actions so the approver sees the store's normal state first. */
+  referencePhotos?: React.ReactNode;
 }
 
 function safeFormatDate(raw?: string | null): string {
@@ -87,6 +89,7 @@ export function CompletionApprovalCard({
   closeReason,
   onRefresh,
   readOnly = false,
+  referencePhotos,
 }: CompletionApprovalCardProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -658,6 +661,8 @@ export function CompletionApprovalCard({
             </div>
           )}
 
+          {referencePhotos}
+
           {/* Riwayat Keputusan & Audit Collapsible */}
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
@@ -932,6 +937,8 @@ export function CompletionApprovalCard({
           </div>
         </div>
       )}
+
+      {referencePhotos}
 
       {/* Action Area based on Role and Stage */}
       {!readOnly && !isResolved && (

@@ -5,6 +5,7 @@ import { AppDialog } from "@/components/shared/app-dialog";
 import { IncidentRecord } from "@/types/incident";
 import { UserIdentity } from "@/lib/identity";
 import { CompletionApprovalCard } from "./completion-approval-card";
+import { ExistingStorePhotos } from "./existing-store-photos";
 import {
   ApprovalRouteResolution,
   CompletionApprovalRecord,
@@ -173,6 +174,7 @@ export function CompletionApprovalModal({
             canClose={Boolean(workflowPermissions?.canClose)}
             closeReason={workflowPermissions?.closeReason}
             readOnly={identity?.systemRole === "ADMIN"}
+            referencePhotos={<ExistingStorePhotos reportId={incident.id} compact />}
             onRefresh={() => {
               void refreshApprovalData();
               void onUpdated?.();

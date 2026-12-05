@@ -38,6 +38,7 @@ import {
 import { checkClientPermission } from "@/lib/client-permissions";
 import { UserIdentity } from "@/lib/identity";
 import { AppDialog } from "@/components/shared/app-dialog";
+import { ExistingStorePhotos } from "./existing-store-photos";
 import { CameraCapture } from "./camera-capture";
 import {
   Select,
@@ -514,6 +515,8 @@ export function StoreVerificationModal({
               )}
             </div>
 
+            <ExistingStorePhotos reportId={incident.id} compact />
+
             {/* BM Decision Selection */}
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">
@@ -761,6 +764,8 @@ export function StoreVerificationModal({
                 </div>
               </div>
             </div>
+
+            <ExistingStorePhotos reportId={incident.id} compact />
 
             {/* 2. Jalur Pemeriksaan (Terpisah Tegas) */}
             <div>
